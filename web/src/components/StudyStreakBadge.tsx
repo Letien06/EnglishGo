@@ -113,8 +113,8 @@ export default function StudyStreakBadge({
   const streakDays = data?.streakDays ?? 0;
   const studiedToday = data?.todayDateKey === studyDateKey() && data?.studiedToday === true;
   const title = studiedToday
-    ? `Chuoi hoc ${streakDays} ngay - hom nay da hoc`
-    : `Chuoi hoc ${streakDays} ngay - hom nay chua hoc`;
+    ? `Chuỗi học ${streakDays} ngày - hôm nay đã học`
+    : `Chuỗi học ${streakDays} ngày - hôm nay chưa học`;
   const statusClass = studiedToday
     ? "border-primary/25 bg-primary/10 text-primary"
     : "border-line bg-surface-soft text-muted";

@@ -41,14 +41,14 @@ describe("DauEnglish import OAuth", () => {
     await expect(exchangeImportCode({ ...args, fetcher: wrong })).rejects.toThrow("authorized DauEnglish account");
   });
   it("rejects unrelated loopback requests, flushes the valid response and closes after sign-in", async () => {
-    const port = 59173;
     const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ access_token: "access" })).mockResolvedValueOnce(Response.json({ email: "letiendk06@gmail.com" }));
     let resolveUrl: (url: string) => void = () => {};
     const ready = new Promise<string>(resolve => { resolveUrl = resolve; });
-    const authorization = authorizeDauEnglishImport({ publicKey: "sb_publishable_test", expectedEmail: "letiendk06@gmail.com", port, timeoutMs: 5_000, fetcher, onAuthorizationUrl: resolveUrl });
+    const authorization = authorizeDauEnglishImport({ publicKey: "sb_publishable_test", expectedEmail: "letiendk06@gmail.com", port: 0, timeoutMs: 5_000, fetcher, onAuthorizationUrl: resolveUrl });
     const url = new URL(new URL(await ready).searchParams.get("redirect_to")!);
-    const headers = { Host: `localhost:${port}` };
-    const unrelated = await fetch(`http://127.0.0.1:${port}/?import_state=wrong&code=wrong`, { headers });
+    const boundPort = url.port;
+    const headers = { Host: `localhost:${boundPort}` };
+    const unrelated = await fetch(`http://127.0.0.1:${boundPort}/?import_state=wrong&code=wrong`, { headers });
     expect(unrelated.status).toBe(400);
     expect(fetcher).not.toHaveBeenCalled();
     url.searchParams.set("code", "granted-code");

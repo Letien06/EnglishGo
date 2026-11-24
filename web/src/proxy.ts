@@ -30,10 +30,12 @@ export async function proxy(request: NextRequest) {
 
   const protectedPrefixes = [
     "/hub",
-    "/vocab",
-    "/listen",
-    "/read",
-    "/practice",
+    "/vocab/review",
+    "/practice/history",
+    "/practice/review",
+    "/practice/session",
+    "/review",
+    "/writing/history",
     "/account",
     "/ai",
     "/admin",

@@ -91,7 +91,10 @@ export default function StudyOnlineTracker({ uid }: { uid: string | null }) {
       tick();
       if (active && ownsSession && !reachedGoal && seconds + elapsed >= 600) { reachedGoal = true; void sync(); }
     }, 1000);
-    const heartbeat = window.setInterval(() => { tick(); if (active || pending) void sync(); }, 30000);
+    const heartbeat = window.setInterval(() => {
+      tick();
+      if (active || (pending && document.visibilityState === "visible")) void sync();
+    }, 60000);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("online", onVisibility);
     window.addEventListener("offline", onVisibility);

@@ -29,7 +29,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-it("updates locally each second and saves once per thirty seconds, continuing beyond ten minutes", async () => {
+it("updates locally each second and saves once per sixty seconds, continuing beyond ten minutes", async () => {
   const uid = learner(); render(<StudyOnlineTracker uid={uid} />); await settle();
   await advance(10000);
   expect(readOnlinePresence(uid)?.seconds).toBe(10);
@@ -37,16 +37,18 @@ it("updates locally each second and saves once per thirty seconds, continuing be
   await advance(590000);
   expect(readStudyStreakCache(uid)?.data.studiedToday).toBe(true);
   expect(readOnlinePresence(uid)?.seconds).toBe(600);
-  await advance(30000);
-  expect(readOnlinePresence(uid)?.seconds).toBe(630);
+  await advance(60000);
+  expect(readOnlinePresence(uid)?.seconds).toBe(660);
 });
 
-it("flushes when hidden, pauses and resumes without counting the hidden interval", async () => {
+it("flushes when hidden, pauses and resumes without counting the hidden interval or polling in background", async () => {
   const uid = learner(); render(<StudyOnlineTracker uid={uid} />); await settle(); await advance(10000);
   visible = false; fireEvent(document, new Event("visibilitychange")); await settle();
+  const callsAfterHide = vi.mocked(fetch).mock.calls.length;
   expect(readOnlinePresence(uid)).toMatchObject({ seconds: 10, running: false });
   await advance(120000);
   expect(readOnlinePresence(uid)?.seconds).toBe(10);
+  expect(vi.mocked(fetch).mock.calls.length).toBe(callsAfterHide);
   visible = true; fireEvent(document, new Event("visibilitychange")); await settle(); await advance(5000);
   expect(readOnlinePresence(uid)).toMatchObject({ seconds: 15, running: true });
 });
@@ -55,22 +57,22 @@ it("does not move the counter backwards while a save response is in flight", asy
   const uid = learner(); render(<StudyOnlineTracker uid={uid} />); await settle();
   let resolve!: (value: Response) => void;
   vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>(done => { resolve = done; }));
-  await advance(31000);
-  expect(readOnlinePresence(uid)?.seconds).toBe(31);
-  await act(async () => resolve(response(30)));
-  expect(readOnlinePresence(uid)?.seconds).toBe(31);
+  await advance(61000);
+  expect(readOnlinePresence(uid)?.seconds).toBe(61);
+  await act(async () => resolve(response(60)));
+  expect(readOnlinePresence(uid)?.seconds).toBe(61);
 });
 
 it("replays the same sequence on network failure and waits for server confirmation", async () => {
   const uid = learner(); render(<StudyOnlineTracker uid={uid} />); await settle();
   vi.mocked(fetch).mockRejectedValueOnce(new Error("Network interrupted"));
-  await advance(30000);
+  await advance(60000);
   const failed = JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]?.body));
   expect(readOnlinePresence(uid)).toMatchObject({ synced: false, running: false });
-  await advance(30000);
+  await advance(60000);
   const retry = JSON.parse(String(vi.mocked(fetch).mock.calls[2][1]?.body));
   expect(retry).toEqual(failed);
-  expect(readOnlinePresence(uid)?.seconds).toBe(30);
+  expect(readOnlinePresence(uid)?.seconds).toBe(60);
 });
 
 it("ignores a late response after switching accounts", async () => {

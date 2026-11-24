@@ -15,5 +15,5 @@ export default async function DictationLessonPage({ params }: { params: Promise<
     notFound();
   }
   const progress = user ? await dictation.getUserLessonProgressView(user.uid, lessonId) : null;
-  return <DictationLessonClient lesson={lesson} initialProgress={progress} isAuthenticated={Boolean(user)} />;
+  return <DictationLessonClient lesson={lesson} initialProgress={progress} isAuthenticated={Boolean(user)} userUid={user?.uid ?? null} />;
 }

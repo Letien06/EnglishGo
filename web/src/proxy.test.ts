@@ -85,3 +85,17 @@ describe("race API capacity policy", () => {
     expect(mock.enforce).toHaveBeenCalledWith(expect.objectContaining({ key: expect.stringContaining("rate-limit:authenticated-read:") }));
   });
 });
+
+describe("public catalog SEO vs personal route protection", () => {
+  it("allows unauthenticated crawlers and guests on public study catalogs while protecting personal routes", async () => {
+    for (const publicPath of ["/listen", "/listen/dictation", "/read", "/read/grammar", "/vocab", "/practice"]) {
+      const res = await proxy(request(publicPath, false, "GET"));
+      expect(res.status).toBe(200);
+    }
+    for (const privatePath of ["/hub", "/account", "/vocab/review", "/practice/session/1", "/admin"]) {
+      const res = await proxy(request(privatePath, false, "GET"));
+      expect(res.status).toBe(307);
+      expect(res.headers.get("location")).toContain("/login?from=");
+    }
+  });
+});

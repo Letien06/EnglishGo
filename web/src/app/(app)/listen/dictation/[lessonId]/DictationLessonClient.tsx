@@ -34,7 +34,7 @@ async function requestData<T>(url: string, init?: RequestInit): Promise<T> {
   }
 }
 
-export default function DictationLessonClient({ lesson, initialProgress, isAuthenticated }: { lesson: DictationLessonView; initialProgress: Progress; isAuthenticated: boolean }) {
+export default function DictationLessonClient({ lesson, initialProgress, isAuthenticated, userUid = null }: { lesson: DictationLessonView; initialProgress: Progress; isAuthenticated: boolean; userUid?: string | null }) {
   const serverCompletedIds = new Set(isAuthenticated
     ? (initialProgress?.segments ?? []).filter((item) => item.completedAtMillis).map((item) => item.segmentId)
     : []);
@@ -286,7 +286,7 @@ export default function DictationLessonClient({ lesson, initialProgress, isAuthe
   };
   return <SelectionDictionary
     compact
-    learnerId={isAuthenticated ? "learner" : "guest"}
+    learnerId={userUid ?? (isAuthenticated ? "learner" : "guest")}
     vocabulary={null}
     vocabularyPool={[]}
     context={{ id: `${lesson.id}:${active.id}`, title: `Nghe chép Video · ${lesson.title}`, sentence: result?.expectedText ?? "" }}

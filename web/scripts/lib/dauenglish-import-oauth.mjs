@@ -50,7 +50,11 @@ export async function exchangeImportCode({ code, verifier, publicKey, expectedEm
 }
 
 export async function authorizeDauEnglishImport({ publicKey, expectedEmail, port = 5173, timeoutMs = 300_000, fetcher = fetch, onAuthorizationUrl = (url) => console.log(`Import sign-in URL: ${url}`) }) {
-  const flow = createImportAuthorization({ port });
+  if (!Number.isInteger(port) || port < 0 || (port > 0 && port < 1024) || port > 65535) {
+    throw new Error("Invalid import OAuth configuration.");
+  }
+  let flow = port > 0 ? createImportAuthorization({ port }) : null;
+  let boundPort = port;
   let finish;
   let fail;
   let processing = false;
@@ -61,7 +65,7 @@ export async function authorizeDauEnglishImport({ publicKey, expectedEmail, port
     let url;
     try { url = new URL(request.url ?? "/", flow.redirectUri); }
     catch { response.writeHead(400).end("Invalid import callback."); return; }
-    const localHost = [`localhost:${port}`, `127.0.0.1:${port}`].includes(request.headers.host);
+    const localHost = [`localhost:${boundPort}`, `127.0.0.1:${boundPort}`].includes(request.headers.host);
     if (request.method !== "GET" || !localHost || !isImportCallback(url, flow.state)) {
       response.writeHead(400).end("Invalid import callback.");
       return;
@@ -79,6 +83,11 @@ export async function authorizeDauEnglishImport({ publicKey, expectedEmail, port
     }
   });
   await new Promise((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", resolve); });
+  if (port === 0) {
+    const address = server.address();
+    boundPort = typeof address === "object" && address ? address.port : 5173;
+    flow = createImportAuthorization({ port: boundPort });
+  }
   const timeout = setTimeout(() => fail(new Error("Import sign-in timed out. An authorized export or supported source login is required.")), timeoutMs);
   const submitReturnedUrl = async (value) => {
     const code = importCodeFromReturnedUrl(value);

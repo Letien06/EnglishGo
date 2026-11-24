@@ -25,10 +25,10 @@ it("refreshes leaderboard navigation and never reseeds the old bootstrap on late
   expect(fetch).not.toHaveBeenCalled();
   navigation.pathname = "/leaderboard";
   view.rerender(<StudyStreakBadge uid={uid} initialStreak={seed} />); await settle();
-  expect(screen.getByLabelText(/Chuoi hoc 2 ngay - hom nay chua hoc/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Chuỗi học 2 ngày - hôm nay chưa học/)).toBeInTheDocument();
   navigation.pathname = "/read";
   view.rerender(<StudyStreakBadge uid={uid} initialStreak={seed} />); await settle();
-  expect(screen.getByLabelText(/Chuoi hoc 2 ngay - hom nay chua hoc/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Chuỗi học 2 ngày - hôm nay chưa học/)).toBeInTheDocument();
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
@@ -38,18 +38,18 @@ it("uses the original cache age when navigating so a seed cannot extend freshnes
   vi.setSystemTime(Date.now() + 61_000);
   navigation.pathname = "/read"; view.rerender(<StudyStreakBadge uid={uid} initialStreak={seed} />); await settle();
   expect(fetch).toHaveBeenCalledTimes(1);
-  expect(screen.getByLabelText(/Chuoi hoc 2 ngay/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Chuỗi học 2 ngày/)).toBeInTheDocument();
 });
 
 it("refreshes expired focus and visibility data without restoring the bootstrap", async () => {
   const uid = nextUid(), seed = snapshot();
   render(<StudyStreakBadge uid={uid} initialStreak={seed} />); await settle();
   vi.setSystemTime(Date.now() + 61_000); fireEvent.focus(window); await settle();
-  expect(screen.getByLabelText(/Chuoi hoc 2 ngay/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Chuỗi học 2 ngày/)).toBeInTheDocument();
   vi.mocked(fetch).mockResolvedValueOnce(response(snapshot(3)));
   vi.setSystemTime(Date.now() + 61_000);
   fireEvent(document, new Event("visibilitychange")); await settle();
-  expect(screen.getByLabelText(/Chuoi hoc 3 ngay/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Chuỗi học 3 ngày/)).toBeInTheDocument();
 });
 
 it("refreshes at Vietnam midnight despite a fresh cache and clears the old today state", async () => {
@@ -59,9 +59,9 @@ it("refreshes at Vietnam midnight despite a fresh cache and clears the old today
   render(<StudyStreakBadge uid={uid} initialStreak={snapshot()} />); await settle();
   await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
   expect(fetch).toHaveBeenCalledTimes(1);
-  expect(screen.getByLabelText(/hom nay chua hoc/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/hôm nay chưa học/)).toBeInTheDocument();
   await act(async () => pending.resolve(response(snapshot(2, false))));
-  expect(screen.getByLabelText(/Chuoi hoc 2 ngay/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Chuỗi học 2 ngày/)).toBeInTheDocument();
 });
 
 it("never displays a previous learner's cache or late response after an account switch", async () => {
@@ -70,13 +70,13 @@ it("never displays a previous learner's cache or late response after an account 
   vi.mocked(fetch).mockReturnValueOnce(oldRequest.promise).mockReturnValueOnce(newRequest.promise);
   const view = render(<StudyStreakBadge uid={oldUid} initialStreak={snapshot(9)} />); await settle();
   view.rerender(<StudyStreakBadge uid={newUid} />); await settle();
-  expect(screen.queryByLabelText(/Chuoi hoc 9 ngay/)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/Chuỗi học 9 ngày/)).not.toBeInTheDocument();
   await act(async () => oldRequest.resolve(response(snapshot(10))));
-  expect(screen.queryByLabelText(/Chuoi hoc 10 ngay/)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/Chuỗi học 10 ngày/)).not.toBeInTheDocument();
   await act(async () => newRequest.resolve(response(snapshot(2, false))));
-  expect(screen.getByLabelText(/Chuoi hoc 2 ngay/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Chuỗi học 2 ngày/)).toBeInTheDocument();
   view.rerender(<StudyStreakBadge uid={null} />);
-  expect(screen.queryByLabelText(/Chuoi hoc/)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/Chuỗi học/)).not.toBeInTheDocument();
 });
 
 it("refreshes saved learning events even inside the cache TTL and retains the current display", async () => {
@@ -84,9 +84,9 @@ it("refreshes saved learning events even inside the cache TTL and retains the cu
   render(<StudyStreakBadge uid={uid} initialStreak={snapshot()} />); await settle();
   vi.mocked(fetch).mockReturnValueOnce(pending.promise);
   act(() => window.dispatchEvent(new Event(LEARNING_LEVELS_UPDATED_EVENT)));
-  expect(screen.getByLabelText(/Chuoi hoc 1 ngay/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Chuỗi học 1 ngày/)).toBeInTheDocument();
   await act(async () => pending.resolve(response(snapshot(2))));
-  expect(screen.getByLabelText(/Chuoi hoc 2 ngay/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Chuỗi học 2 ngày/)).toBeInTheDocument();
 });
 
 it("accepts a canonical leaderboard snapshot and prevents an older request from overwriting it", async () => {
@@ -95,16 +95,16 @@ it("accepts a canonical leaderboard snapshot and prevents an older request from 
   vi.mocked(fetch).mockReturnValueOnce(pending.promise);
   render(<StudyStreakBadge uid={uid} initialStreak={snapshot()} />); await settle();
   act(() => publishStudyStreak(uid, snapshot(4, false)));
-  expect(screen.getByLabelText(/Chuoi hoc 4 ngay - hom nay chua hoc/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Chuỗi học 4 ngày - hôm nay chưa học/)).toBeInTheDocument();
   await act(async () => pending.resolve(response(snapshot(2))));
-  expect(screen.getByLabelText(/Chuoi hoc 4 ngay/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Chuỗi học 4 ngày/)).toBeInTheDocument();
 });
 
 it("reuses fresh canonical page data without a duplicate streak request", async () => {
   const uid = nextUid(); publishStudyStreak(uid, snapshot(5));
   navigation.pathname = "/leaderboard";
   render(<StudyStreakBadge uid={uid} initialStreak={snapshot()} />); await settle();
-  expect(screen.getByLabelText(/Chuoi hoc 5 ngay/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Chuỗi học 5 ngày/)).toBeInTheDocument();
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -115,8 +115,8 @@ it("bounds a stalled response body and permits a later refresh", async () => {
   render(<StudyStreakBadge uid={uid} initialStreak={snapshot()} />); await settle();
   await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
   expect((vi.mocked(fetch).mock.calls[0][1]?.signal as AbortSignal).aborted).toBe(true);
-  expect(screen.getByLabelText(/Chuoi hoc 1 ngay/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Chuỗi học 1 ngày/)).toBeInTheDocument();
   vi.setSystemTime(Date.now() + 61_000); fireEvent.focus(window); await settle();
   expect(fetch).toHaveBeenCalledTimes(2);
-  expect(screen.getByLabelText(/Chuoi hoc 2 ngay/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Chuỗi học 2 ngày/)).toBeInTheDocument();
 });
