@@ -57,8 +57,17 @@ export default async function VocabPage({
 }
 
 async function LearnTab({ groupId, userUid, initialFilter }: { groupId?: string; userUid?: string; initialFilter?: string }) {
-  const catalog = await getVocabularyCatalogView().catch(() => null);
-  return <VocabLearnTabClient key={`${userUid ?? "guest"}:${groupId ?? "default"}:${initialFilter ?? "all"}`} groupId={groupId} userUid={userUid} initialCatalog={catalog} initialFilter={initialFilter} />;
+  const catalog = await getVocabularyCatalogView(userUid).catch(() => null);
+  return (
+    <VocabLearnTabClient
+      key={`${userUid ?? "guest"}:${groupId ?? "default"}:${initialFilter ?? "all"}`}
+      groupId={groupId}
+      userUid={userUid}
+      initialCatalog={catalog}
+      initialProgressHydrated={Boolean(userUid && catalog?.cards.length)}
+      initialFilter={initialFilter}
+    />
+  );
 }
 
 function normalizeTab(value: string): VocabTabKey {

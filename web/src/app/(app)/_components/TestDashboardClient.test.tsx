@@ -92,4 +92,32 @@ describe("test selection dashboard", () => {
     expect(within(screen.getByRole("region", { name: "Vol 1" })).getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
     expect(screen.getByRole("status", { name: "Trạng thái tiến độ" })).toHaveTextContent("Chưa cập nhật");
   });
+
+  it("renders server-hydrated progress on frame 1 without a redundant mount fetch and isolates account switches", async () => {
+    const fetcher = vi.fn(() => new Promise(() => undefined));
+    vi.stubGlobal("fetch", fetcher);
+    const hydratedTests: DauToeicPartTest[] = [
+      { ...tests[0], done: 2, correct: 2, nextIndex: 2 },
+      tests[1],
+    ];
+    render(
+      <AuthenticatedSessionProvider authenticated>
+        <TestDashboardClient
+          skill="listening"
+          part={1}
+          initialTests={hydratedTests}
+          initialError={false}
+          initialProgressUid="ssr-learner"
+        />
+      </AuthenticatedSessionProvider>,
+    );
+    expect(screen.getByRole("link", { name: "Học tiếp Test 1 - Vol 1" })).toHaveAttribute("href", expect.stringContaining("q=2"));
+    expect(within(screen.getByRole("region", { name: "Vol 1" })).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "33");
+    await act(async () => undefined);
+    expect(fetcher).not.toHaveBeenCalled();
+
+    act(() => setActiveLearnerId("other-learner"));
+    expect(within(screen.getByRole("region", { name: "Vol 1" })).getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
+    await waitFor(() => expect(fetcher).toHaveBeenCalledWith("/api/listening/tests?part=1", expect.anything()));
+  });
 });

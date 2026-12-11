@@ -2,42 +2,68 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useAuthenticatedSession } from "@/components/AuthenticatedSessionContext";
-import { ACTIVE_LEARNER_UPDATED_EVENT, LEARNING_LEVELS_UPDATED_EVENT, activeLearnerId, isLearningLevelsDirty } from "@/lib/client-learning-progress-cache";
+import { ACTIVE_LEARNER_UPDATED_EVENT, LEARNING_LEVELS_UPDATED_EVENT, activeLearnerId, isLearningLevelsDirty, setActiveLearnerId } from "@/lib/client-learning-progress-cache";
 import type { DauToeicPartTest } from "@/types/dautoeic";
 import ListeningDashboard from "../listen/_components/ListeningDashboard";
 import { summarizeTests, studyParts, type ListeningMetadata, type PartProgress } from "../listen/_components/listening-view-model";
 
 const progressCache = new Map<string, DauToeicPartTest[]>();
 
-export default function TestDashboardClient({ skill, part, initialTests, initialError, listeningMetadata, libraryTools }: {
+function stripPersonalProgress(tests: DauToeicPartTest[]): DauToeicPartTest[] {
+  return tests.map((test) => ({ ...test, done: 0, correct: 0, wrong: 0, nextIndex: 0 }));
+}
+
+export default function TestDashboardClient({ skill, part, initialTests, initialError, initialProgressUid = null, listeningMetadata, libraryTools }: {
   skill: "listening" | "reading";
   part: number;
   initialTests: DauToeicPartTest[];
   initialError: boolean;
+  initialProgressUid?: string | null;
   listeningMetadata?: ListeningMetadata;
   libraryTools?: ReactNode;
 }) {
   const authenticated = useAuthenticatedSession();
-  const [view, setView] = useState<{ uid: string | null; tests: DauToeicPartTest[]; resolved: boolean }>({ uid: null, tests: initialTests, resolved: false });
+  const [view, setView] = useState<{ uid: string | null; tests: DauToeicPartTest[]; resolved: boolean }>(() => {
+    if (authenticated && initialProgressUid && !initialError) {
+      return { uid: initialProgressUid, tests: initialTests, resolved: true };
+    }
+    return { uid: null, tests: initialTests, resolved: false };
+  });
   const [progressError, setProgressError] = useState(false);
 
   useEffect(() => {
     let controller: AbortController | undefined;
     let disposed = false;
-    const refresh = async () => {
+
+    if (authenticated && initialProgressUid && !activeLearnerId()) {
+      setActiveLearnerId(initialProgressUid);
+    }
+
+    const refresh = async (forceNetwork = false) => {
       if (disposed) return;
       controller?.abort();
-      const uid = authenticated ? activeLearnerId() : null;
+      const uid = authenticated ? (activeLearnerId() ?? initialProgressUid ?? null) : null;
       const key = `${skill}:${part}:${uid}`;
-      if (isLearningLevelsDirty(skill, part, uid)) progressCache.delete(key);
+      const dirty = isLearningLevelsDirty(skill, part, uid);
+      if (dirty) progressCache.delete(key);
+
+      if (!forceNetwork && !dirty && uid && uid === initialProgressUid && !initialError) {
+        if (progressCache.size >= 32) progressCache.delete(progressCache.keys().next().value!);
+        progressCache.set(key, initialTests);
+        setView({ uid, tests: initialTests, resolved: true });
+        setProgressError(false);
+        return;
+      }
+
       const cached = uid ? progressCache.get(key) : undefined;
+      const fallbackTests = initialProgressUid && uid !== initialProgressUid ? stripPersonalProgress(initialTests) : initialTests;
       // Refresh the same learner in place; replacing their progress with public
       // metadata would reset filters and move the visible cards while fetching.
       setView((previous) => cached
         ? { uid, tests: cached, resolved: true }
         : uid && previous.uid === uid
           ? previous
-          : { uid, tests: initialTests, resolved: false });
+          : { uid, tests: fallbackTests, resolved: false });
       setProgressError(false);
       if (!uid) return;
       const request = new AbortController();
@@ -45,24 +71,27 @@ export default function TestDashboardClient({ skill, part, initialTests, initial
       try {
         const response = await fetch(`/api/${skill}/tests?part=${part}`, { cache: "no-store", signal: request.signal });
         const payload = await response.json();
-        if (disposed || request.signal.aborted || activeLearnerId() !== uid) return;
+        const latestUid = activeLearnerId() ?? initialProgressUid ?? null;
+        if (disposed || request.signal.aborted || latestUid !== uid) return;
         if (!response.ok || !payload.success || payload.data?.uid !== uid || !Array.isArray(payload.data.tests)) throw new Error("Progress unavailable");
         if (progressCache.size >= 32) progressCache.delete(progressCache.keys().next().value!);
         progressCache.set(key, payload.data.tests);
         setView({ uid, tests: payload.data.tests, resolved: true });
       } catch {
-        if (!disposed && !request.signal.aborted && activeLearnerId() === uid) setProgressError(true);
+        const latestUid = activeLearnerId() ?? initialProgressUid ?? null;
+        if (!disposed && !request.signal.aborted && latestUid === uid) setProgressError(true);
       }
     };
     const onProgress = (event: Event) => {
       const detail = (event as CustomEvent<{ skill?: string; parts?: number[] }>).detail;
       if (detail?.skill === skill && detail.parts?.includes(part)) {
-        progressCache.delete(`${skill}:${part}:${activeLearnerId()}`);
-        void refresh();
+        const uid = activeLearnerId() ?? initialProgressUid ?? null;
+        progressCache.delete(`${skill}:${part}:${uid}`);
+        void refresh(true);
       }
     };
-    const onIdentity = () => { progressCache.clear(); void refresh(); };
-    void Promise.resolve().then(refresh);
+    const onIdentity = () => { progressCache.clear(); void refresh(true); };
+    void Promise.resolve().then(() => refresh(false));
     window.addEventListener(ACTIVE_LEARNER_UPDATED_EVENT, onIdentity);
     window.addEventListener(LEARNING_LEVELS_UPDATED_EVENT, onProgress);
     return () => {
@@ -71,16 +100,18 @@ export default function TestDashboardClient({ skill, part, initialTests, initial
       window.removeEventListener(ACTIVE_LEARNER_UPDATED_EVENT, onIdentity);
       window.removeEventListener(LEARNING_LEVELS_UPDATED_EVENT, onProgress);
     };
-  }, [authenticated, initialTests, part, skill]);
+  }, [authenticated, initialError, initialProgressUid, initialTests, part, skill]);
 
-  const tests = authenticated && view.uid === activeLearnerId() ? view.tests : initialTests;
+  const currentUid = activeLearnerId();
+  const effectiveUid = currentUid ?? (authenticated ? initialProgressUid : null);
+  const safeFallbackTests = initialProgressUid && effectiveUid !== initialProgressUid ? stripPersonalProgress(initialTests) : initialTests;
+  const tests = authenticated && effectiveUid && view.uid === effectiveUid ? view.tests : safeFallbackTests;
   const partProgress: Partial<Record<number, PartProgress>> = {};
-  if (authenticated) {
-    const uid = activeLearnerId();
+  if (authenticated && effectiveUid) {
     for (const { number } of studyParts(skill)) {
-      const cached = progressCache.get(`${skill}:${number}:${uid}`);
-      if (cached && !isLearningLevelsDirty(skill, number, uid)) partProgress[number] = summarizeTests(cached);
+      const cached = progressCache.get(`${skill}:${number}:${effectiveUid}`);
+      if (cached && !isLearningLevelsDirty(skill, number, effectiveUid)) partProgress[number] = summarizeTests(cached);
     }
   }
-  return <ListeningDashboard skill={skill} tests={tests} part={part} initialError={initialError} progressError={progressError} progressReady={!authenticated || (view.resolved && view.uid === activeLearnerId())} authenticated={authenticated} partProgress={partProgress} metadata={listeningMetadata} libraryTools={libraryTools} />;
+  return <ListeningDashboard skill={skill} tests={tests} part={part} initialError={initialError} progressError={progressError} progressReady={!authenticated || (view.resolved && Boolean(effectiveUid) && view.uid === effectiveUid)} authenticated={authenticated} partProgress={partProgress} metadata={listeningMetadata} libraryTools={libraryTools} />;
 }

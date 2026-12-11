@@ -27,8 +27,8 @@ function studyHref(setId: number, intent: "continue" | "review") {
   return `/vocab/${setId}/flashcards?mode=menu&tab=learn&intent=${intent}&order=${intent === "review" ? "oldest" : "ordered"}&amount=all`;
 }
 
-export default function VocabLearnTabClient({ groupId, userUid, initialCatalog = null, initialFilter }: {
-  groupId?: string; userUid?: string; initialCatalog?: DauToeicVocabCatalogView | null; initialFilter?: string;
+export default function VocabLearnTabClient({ groupId, userUid, initialCatalog = null, initialProgressHydrated = false, initialFilter }: {
+  groupId?: string; userUid?: string; initialCatalog?: DauToeicVocabCatalogView | null; initialProgressHydrated?: boolean; initialFilter?: string;
 }) {
   useVocabReviewQueue(userUid, Boolean(userUid));
   const [query, setQuery] = useState("");
@@ -39,7 +39,7 @@ export default function VocabLearnTabClient({ groupId, userUid, initialCatalog =
     if (initialCatalog?.cards.length) return { status: "ready", catalog: initialCatalog, fallbackSets: [] };
     return { status: "loading", catalog: null, fallbackSets: [] };
   });
-  const [progressStatus, setProgressStatus] = useState(userUid ? "loading" : "ready");
+  const [progressStatus, setProgressStatus] = useState(userUid && !initialProgressHydrated ? "loading" : "ready");
   const [progressRefresh, setProgressRefresh] = useState(0);
 
   useEffect(() => {
@@ -58,7 +58,7 @@ export default function VocabLearnTabClient({ groupId, userUid, initialCatalog =
     const controller = new AbortController();
 
     async function load() {
-      if (initialCatalog?.cards.length && !userUid) return;
+      if (initialCatalog?.cards.length && (!userUid || (initialProgressHydrated && progressRefresh === 0))) return;
       try {
         // The catalog API can take several seconds on a cold start (Drive
         // snapshot download + per-user progress scan), so allow a generous
@@ -91,7 +91,7 @@ export default function VocabLearnTabClient({ groupId, userUid, initialCatalog =
       cancelled = true;
       controller.abort();
     };
-  }, [initialCatalog, progressRefresh, userUid]);
+  }, [initialCatalog, initialProgressHydrated, progressRefresh, userUid]);
 
   useEffect(() => {
     function syncFromHistory() {

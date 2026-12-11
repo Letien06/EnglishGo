@@ -2,11 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { StudyCompanion } from "@/app/(app)/hub/DashboardArt";
+import { categoryFromPathname, pickEncouragement, type StudySplashCategory } from "./CuteStudySplash";
 
-// Fast client transitions should keep their current page visible. Only show a
-// compact progress cue when the server actually takes long enough to need it.
-const SHOW_DELAY_MS = 450;
-const MIN_VISIBLE_MS = 150;
+// Instant cached navigations stay invisible; server transitions that take
+// longer than SHOW_DELAY_MS greet the learner with a cute encouraging mascot
+// card while the fully-hydrated destination page prepares to paint.
+const SHOW_DELAY_MS = 160;
+const MIN_VISIBLE_MS = 280;
 const MAX_VISIBLE_MS = 5000;
 const READY_EVENT = "englishgo:overdelay-ready";
 const BEGIN_EVENT = "englishgo:overdelay-begin";
@@ -37,18 +40,21 @@ function shouldTrackLink(link: HTMLAnchorElement): boolean {
   }
 }
 
-function labelForHref(href: string): string {
+function labelForHref(href: string): { label: string; category: StudySplashCategory } {
   try {
     const path = new URL(href).pathname;
-    if (path.startsWith("/listen")) return "Đang mở phần Nghe...";
-    if (path.startsWith("/read")) return "Đang mở phần Đọc...";
-    if (path.startsWith("/vocab")) return "Đang mở phần Từ vựng...";
-    if (path.startsWith("/practice")) return "Đang mở bài luyện...";
-    if (path.startsWith("/leaderboard")) return "Đang mở bảng xếp hạng...";
-    if (path.startsWith("/admin")) return "Đang mở trang quản trị...";
-    return "Đang mở trang...";
+    const category = categoryFromPathname(path);
+    if (path.startsWith("/listen")) return { label: "Đang mở phần Nghe...", category };
+    if (path.startsWith("/read")) return { label: "Đang mở phần Đọc...", category };
+    if (path.startsWith("/vocab")) return { label: "Đang mở phần Từ vựng...", category };
+    if (path.startsWith("/practice")) return { label: "Đang mở bài luyện...", category };
+    if (path.startsWith("/ai/writing") || path.startsWith("/writing")) return { label: "Đang mở phần Viết...", category };
+    if (path.startsWith("/hub")) return { label: "Đang về Trang chủ...", category };
+    if (path.startsWith("/leaderboard")) return { label: "Đang mở bảng xếp hạng...", category };
+    if (path.startsWith("/admin")) return { label: "Đang mở trang quản trị...", category };
+    return { label: "Đang mở trang...", category };
   } catch {
-    return "Đang mở trang...";
+    return { label: "Đang mở trang...", category: "generic" };
   }
 }
 
@@ -61,11 +67,13 @@ export default function AppOverdelay() {
   );
   const [visible, setVisible] = useState(false);
   const [label, setLabel] = useState("Đang tải...");
+  const [quote, setQuote] = useState(() => pickEncouragement("generic", 0));
   const startedAtRef = useRef(0);
   const showTimerRef = useRef<number | null>(null);
   const hideTimerRef = useRef<number | null>(null);
   const maxTimerRef = useRef<number | null>(null);
   const waitForRef = useRef<string | null>(null);
+  const quoteSeedRef = useRef(0);
 
   useEffect(() => {
     function clearTimers(clearWait = true) {
@@ -98,11 +106,17 @@ export default function AppOverdelay() {
       }, remaining);
     }
 
-    function begin(nextLabel: string, maxMs = MAX_VISIBLE_MS, waitFor: string | null = null) {
+    function begin(
+      nextLabel: string,
+      maxMs = MAX_VISIBLE_MS,
+      waitFor: string | null = null,
+      category: StudySplashCategory = "generic",
+    ) {
       clearTimers();
       document.documentElement.setAttribute(ACTIVE_ATTR, "true");
       waitForRef.current = waitFor;
       setLabel(nextLabel);
+      setQuote(pickEncouragement(category, quoteSeedRef.current++));
       startedAtRef.current = Date.now();
       showTimerRef.current = window.setTimeout(() => {
         setVisible(true);
@@ -131,6 +145,7 @@ export default function AppOverdelay() {
         typeof detail?.label === "string" ? detail.label : "Đang xử lý...",
         Number.isFinite(timeout) && timeout > 0 ? timeout : MAX_VISIBLE_MS,
         typeof detail?.waitFor === "string" ? detail.waitFor : null,
+        "generic",
       );
     }
 
@@ -150,16 +165,19 @@ export default function AppOverdelay() {
           manual.dataset.overdelay || "Đang xử lý...",
           Number.isFinite(timeout) && timeout > 0 ? timeout : 3500,
           manual.dataset.overdelayWaitFor || null,
+          "generic",
         );
         return;
       }
 
       const link = target.closest<HTMLAnchorElement>("a[href]");
       if (link && shouldTrackLink(link)) {
+        const meta = labelForHref(link.href);
         begin(
-          link.dataset.overdelay || labelForHref(link.href),
+          link.dataset.overdelay || meta.label,
           MAX_VISIBLE_MS,
           link.dataset.overdelayWaitFor || ROUTE_READY_KEY,
+          meta.category,
         );
       }
     }
@@ -173,6 +191,8 @@ export default function AppOverdelay() {
       begin(
         form.dataset.overdelay || "Đang xử lý...",
         Number.isFinite(timeout) && timeout > 0 ? timeout : 2500,
+        null,
+        "generic",
       );
     }
 
@@ -195,7 +215,7 @@ export default function AppOverdelay() {
   useEffect(() => {
     // A navigation has committed only after the new route tree has rendered.
     // Waiting for two frames ensures the destination gets a chance to paint
-    // before the generic navigation overlay disappears.
+    // before the cute mascot splash fades out.
     let secondFrame = 0;
     const firstFrame = window.requestAnimationFrame(() => {
       secondFrame = window.requestAnimationFrame(() => {
@@ -213,9 +233,23 @@ export default function AppOverdelay() {
   return (
     <div className={`overdelay-feedback ${visible ? "is-visible" : ""}`} aria-hidden="true">
       <div className="overdelay-progress" />
-      <div className="overdelay-pill">
-        <span className="overdelay-spinner" />
-        <span>{label}</span>
+      <div className="overdelay-backdrop" />
+      <div className="overdelay-splash">
+        <div className="overdelay-mascot-wrap">
+          <div className="mascot-float h-full w-full">
+            <StudyCompanion />
+          </div>
+          <span className="mascot-sparkle -right-1 -top-1">✦</span>
+          <span className="mascot-sparkle mascot-sparkle-delay -left-1 bottom-0.5">✧</span>
+        </div>
+        <div className="overdelay-splash-body">
+          <span className="overdelay-splash-badge">
+            <span className="overdelay-spinner" />
+            <span>{label}</span>
+          </span>
+          <p className="overdelay-splash-quote">“{quote}”</p>
+          <div className="overdelay-splash-bar"><span /></div>
+        </div>
       </div>
     </div>
   );

@@ -945,68 +945,145 @@ h1, h2, h3, h4, h5 {
   animation: overdelay-progress 1.05s linear infinite;
 }
 
-.overdelay-pill {
+.overdelay-backdrop {
   position: fixed;
-  left: 50%;
-  top: 72px;
-  display: inline-flex;
-  min-width: 0;
-  max-width: min(88vw, 320px);
-  transform: translateX(-50%) translateY(-6px) scale(0.97);
-  align-items: center;
-  gap: 10px;
-  border: 1px solid color-mix(in srgb, var(--line) 78%, var(--primary) 22%);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
-  box-shadow: var(--elevation-2);
-  color: var(--ink);
-  font-size: 0.8125rem;
-  font-weight: 800;
-  line-height: 1.25;
-  padding: 9px 16px;
-  opacity: 0;
-  backdrop-filter: blur(14px);
-  transition:
-    opacity var(--motion-fast) var(--ease-out),
-    transform var(--motion-fast) var(--ease-out);
+  inset: 0;
+  background: color-mix(in srgb, var(--bg) 54%, transparent);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
-.overdelay-feedback.is-visible .overdelay-pill {
-  transform: translateX(-50%) translateY(0) scale(1);
+.overdelay-splash {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  display: flex;
+  width: min(90vw, 412px);
+  transform: translate(-50%, -46%) scale(0.95);
+  align-items: center;
+  gap: 16px;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, var(--primary) 30%);
+  border-radius: 26px;
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  box-shadow: 0 22px 54px -14px rgba(15, 23, 42, 0.22), 0 0 0 1px color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--ink);
+  padding: 18px 20px;
+  opacity: 0;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  transition:
+    opacity var(--motion-standard) var(--ease-out),
+    transform var(--motion-standard) var(--ease-out);
+}
+
+.overdelay-feedback.is-visible .overdelay-splash {
+  transform: translate(-50%, -50%) scale(1);
   opacity: 1;
 }
 
-.overdelay-spinner {
-  height: 18px;
-  width: 18px;
+.overdelay-mascot-wrap {
+  position: relative;
+  display: flex;
+  height: 70px;
+  width: 70px;
   flex: 0 0 auto;
-  border: 2.5px solid color-mix(in srgb, var(--primary) 24%, transparent);
+  align-items: center;
+  justify-content: center;
+  border-radius: 20px;
+  border: 1px solid color-mix(in srgb, var(--azure2) 32%, var(--line));
+  background: linear-gradient(145deg, color-mix(in srgb, var(--azure2) 15%, var(--surface)), color-mix(in srgb, var(--primary) 12%, var(--surface)));
+  padding: 6px;
+}
+
+.overdelay-splash-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.overdelay-splash-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary-ink);
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1.2;
+  padding: 4px 10px 4px 7px;
+}
+
+.overdelay-splash-quote {
+  margin-top: 8px;
+  color: var(--ink2);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.overdelay-splash-bar {
+  margin-top: 10px;
+  height: 4px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+}
+
+.overdelay-splash-bar > span {
+  display: block;
+  height: 100%;
+  width: 44%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--primary), var(--jade2), var(--azure2));
+  animation: overdelay-progress 1.15s ease-in-out infinite;
+}
+
+.overdelay-spinner {
+  height: 14px;
+  width: 14px;
+  flex: 0 0 auto;
+  border: 2px solid color-mix(in srgb, var(--primary) 26%, transparent);
   border-top-color: var(--primary);
   border-radius: 999px;
   animation: overdelay-spin 0.65s linear infinite;
 }
 
-@media (min-width: 768px) {
-  .overdelay-pill {
-    left: auto;
-    right: 24px;
-    top: 76px;
-    min-width: 0;
-    max-width: 340px;
-    transform: translateY(-6px) scale(0.97);
-    gap: 10px;
-    font-size: 0.8125rem;
-    padding: 10px 18px;
-  }
+.mascot-float {
+  animation: mascot-float 2.2s ease-in-out infinite;
+  will-change: transform;
+}
 
-  .overdelay-feedback.is-visible .overdelay-pill {
-    transform: translateY(0) scale(1);
-  }
+.mascot-sparkle {
+  position: absolute;
+  color: var(--gold2);
+  font-size: 13px;
+  line-height: 1;
+  pointer-events: none;
+  animation: mascot-sparkle 1.8s ease-in-out infinite;
+}
 
-  .overdelay-spinner {
-    height: 18px;
-    width: 18px;
-    border-width: 2.5px;
+.mascot-sparkle-delay {
+  animation-delay: 0.65s;
+}
+
+@keyframes mascot-float {
+  0%, 100% {
+    transform: translateY(0) rotate(-1.5deg);
+  }
+  50% {
+    transform: translateY(-4px) rotate(1.5deg);
+  }
+}
+
+@keyframes mascot-sparkle {
+  0%, 100% {
+    transform: scale(0.75) rotate(0deg);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.18) rotate(22deg);
+    opacity: 1;
   }
 }
 
@@ -1116,7 +1193,7 @@ h1, h2, h3, h4, h5 {
   }
 
   .overdelay-feedback,
-  .overdelay-pill {
+  .overdelay-splash {
     transition: opacity var(--motion-fast) ease;
   }
 
@@ -1127,7 +1204,10 @@ h1, h2, h3, h4, h5 {
 
   .animate-pulse,
   .overdelay-progress::before,
+  .overdelay-splash-bar > span,
   .overdelay-spinner,
+  .mascot-float,
+  .mascot-sparkle,
   .app-busy-spinner,
   .streak-celebration,
   .streak-celebration::before,

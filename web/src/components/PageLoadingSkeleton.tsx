@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import AppTopbar from "./AppTopbar";
+import { CuteMascotBanner } from "./CuteStudySplash";
 import styles from "./PageLoadingSkeleton.module.css";
 
 type Variant = "generic" | "hub" | "progress" | "leaderboard" | "community" | "account" | "continue" | "history";
@@ -87,6 +88,7 @@ export default function PageLoadingSkeleton({ variant = "generic" }: { variant?:
     {topbar && <Topbar title={topbar[0]} subtitle={topbar[1]} />}
     <main aria-busy="true" className={`${styles.page} app-canvas flex-1 overflow-y-auto ${variant === "leaderboard" ? "leaderboard-page px-5 py-8 lg:px-8" : variant === "account" ? "account-page px-5 py-8 sm:py-12" : "px-4 py-6 lg:px-8"}`}>
       <p role="status" className="sr-only">Đang tải dữ liệu…</p>
+      {variant !== "history" && <CuteMascotBanner category={variant === "hub" ? "hub" : "generic"} className="mx-auto !mt-0 !mb-5 max-w-7xl" />}
       {variant === "hub" || variant === "progress" ? <Dashboard variant={variant} /> : variant === "leaderboard" ? <Board /> : variant === "account" ? <Account /> : variant === "history" ? <HistoryLoadingRows /> : <Lists variant={variant} />}
     </main>
   </>;
