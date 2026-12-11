@@ -18,7 +18,10 @@
 
 .page {
   padding: var(--space-6) clamp(1rem, 2.5vw, 1.75rem) var(--space-10);
-  background: var(--bg);
+  background:
+    radial-gradient(ellipse 75% 320px at 18% 0%, color-mix(in srgb, var(--jade) 12%, transparent), transparent 72%),
+    radial-gradient(ellipse 60% 260px at 86% 4%, color-mix(in srgb, var(--primary) 10%, transparent), transparent 70%),
+    var(--bg);
 }
 
 .container {
@@ -335,10 +338,10 @@
 }
 
 .roadmapCard {
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--line) 86%, var(--teal-line));
   border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--elevation-1);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 98%, white 2%), var(--surface));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--elevation-1);
   overflow: hidden;
 }
 
@@ -516,13 +519,18 @@
 }
 
 .roadmapNextBox {
-  border: 1px solid var(--warning-line);
+  position: relative;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--warning-line) 75%, var(--primary));
   border-radius: var(--radius-md);
-  background: linear-gradient(145deg, var(--primary-soft), var(--surface));
-  padding: 16px 18px;
+  background:
+    radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--primary) 18%, transparent), transparent 62%),
+    linear-gradient(145deg, color-mix(in srgb, var(--primary-soft) 72%, var(--surface)), var(--surface));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), var(--elevation-1);
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .roadmapNextLabel {
@@ -553,16 +561,65 @@
 }
 
 .roadmapStepCard {
+  --step-accent: var(--teal-ink);
+  --step-soft: var(--teal-soft);
+  --step-border: var(--teal-line);
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 16px 18px;
+  gap: 10px;
+  padding: 20px 20px 18px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface) 92%, var(--surface-soft));
+  border: 1px solid color-mix(in srgb, var(--line) 82%, var(--step-border) 18%);
+  background:
+    radial-gradient(circle at 8% 0%, color-mix(in srgb, var(--step-accent) 13%, transparent), transparent 58%),
+    linear-gradient(165deg, color-mix(in srgb, var(--surface) 95%, white 5%), color-mix(in srgb, var(--surface) 92%, var(--surface-soft)));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   color: var(--text);
   text-decoration: none;
   transition: border-color 180ms var(--dash-ease), transform 180ms var(--dash-ease), box-shadow 180ms var(--dash-ease);
+}
+
+.roadmapStepCard::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--step-accent), transparent 85%);
+  opacity: 0.78;
+}
+
+.roadmapStepCard[data-tone="gold"] {
+  --step-accent: var(--primary);
+  --step-soft: var(--primary-soft);
+  --step-border: var(--warning-line);
+}
+
+.roadmapStepCard[data-tone="teal"] {
+  --step-accent: var(--jade2);
+  --step-soft: var(--teal-soft);
+  --step-border: var(--teal-line);
+}
+
+.roadmapStepCard[data-tone="sky"] {
+  --step-accent: var(--azure2);
+  --step-soft: var(--info-soft);
+  --step-border: var(--info-line);
+}
+
+.roadmapStepCard[data-tone="coral"] {
+  --step-accent: var(--terracotta2);
+  --step-soft: var(--terracotta-soft);
+  --step-border: var(--terracotta);
+}
+
+.roadmapStepCard[data-tone="plum"] {
+  --step-accent: var(--plum2);
+  --step-soft: var(--plum-soft);
+  --step-border: var(--plum);
 }
 
 .roadmapStepCard:active {
@@ -579,38 +636,39 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: var(--teal-soft);
-  color: var(--teal-ink);
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--step-border) 50%, transparent);
+  background: var(--step-soft);
+  color: var(--step-accent);
   flex-shrink: 0;
 }
 
 .roadmapStepIcon svg {
-  width: 18px;
-  height: 18px;
+  width: 19px;
+  height: 19px;
 }
 
 .roadmapStepTag {
-  font-size: 0.7rem;
+  font-size: 0.69rem;
   font-weight: 800;
-  color: var(--muted);
+  color: var(--step-accent);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
 }
 
 .roadmapStepCard h4 {
   font-family: var(--font-display);
-  font-size: 0.94rem;
+  font-size: 0.98rem;
   font-weight: 800;
   line-height: 1.35;
 }
 
 .roadmapStepCard p {
-  font-size: 0.78rem;
-  color: var(--muted);
-  line-height: 1.5;
+  font-size: 0.8rem;
+  color: var(--ink3);
+  line-height: 1.55;
   flex: 1;
 }
 
@@ -618,10 +676,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-top: 4px;
-  font-size: 0.78rem;
+  margin-top: 6px;
+  font-size: 0.8rem;
   font-weight: 800;
-  color: var(--teal-ink);
+  color: var(--step-accent);
 }
 
 .roadmapStepCta svg {
@@ -660,15 +718,18 @@
   display: grid;
   grid-template-columns: 0.95fr 1.05fr;
   border-radius: var(--radius-lg);
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--line) 86%, var(--teal-line));
   overflow: hidden;
   background: var(--surface);
-  box-shadow: var(--elevation-1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--elevation-1);
 }
 
 .goalsSummary {
   padding: 28px 30px;
-  background: linear-gradient(155deg, color-mix(in srgb, var(--surface) 88%, var(--teal-soft)), var(--surface));
+  background:
+    radial-gradient(circle at 12% 10%, color-mix(in srgb, var(--primary) 14%, transparent), transparent 55%),
+    radial-gradient(circle at 92% 90%, color-mix(in srgb, var(--jade) 18%, transparent), transparent 60%),
+    linear-gradient(155deg, color-mix(in srgb, var(--surface) 84%, var(--teal-soft)), var(--surface));
 }
 
 .goalsPill {
@@ -841,18 +902,19 @@
 
 .progressTrack {
   width: 100%;
-  height: 6px;
+  height: 8px;
   border-radius: 999px;
   overflow: hidden;
-  background: color-mix(in srgb, var(--line) 85%, transparent);
+  background: color-mix(in srgb, var(--line) 90%, transparent);
 }
 
 .progressTrack > span {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--goal-color);
-  transition: width 260ms var(--dash-ease);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--goal-color) 82%, white 18%), var(--goal-color));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--goal-color) 40%, transparent);
+  transition: width 320ms var(--dash-ease);
 }
 
 .goalArrow {
@@ -900,8 +962,8 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   padding: 22px;
-  background: var(--surface);
-  box-shadow: var(--elevation-1);
+  background: linear-gradient(175deg, color-mix(in srgb, var(--surface) 97%, white 3%), var(--surface));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--elevation-1);
 }
 
 .overviewCard h2 {
@@ -1630,9 +1692,9 @@
     transform: translateY(-1px);
   }
   .roadmapStepCard:hover {
-    border-color: var(--teal-line);
+    border-color: var(--step-border);
     transform: translateY(-2px);
-    box-shadow: var(--elevation-1);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), var(--elevation-2);
   }
   .roadmapStepCard:hover .roadmapStepCta svg {
     transform: translateX(3px);

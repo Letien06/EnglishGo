@@ -7,13 +7,40 @@ import { publishOnlinePresence } from "@/lib/client-online-presence";
 type PresenceSnapshot = StudyStreakSnapshot & { onlineSecondsToday: number; totalOnlineSeconds: number; ownsSession: boolean };
 type Heartbeat = { sessionId: string; sequence: number; elapsedSeconds: number; active: boolean; dateKey: string };
 
+function readTabSession(uid: string): { sessionId: string; sequence: number } {
+  const key = `englishgo:presence-tab:${uid}`;
+  const fallbackId = typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, digit => (Number(digit) ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> Number(digit) / 4).toString(16));
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { sessionId?: unknown; sequence?: unknown };
+      if (typeof parsed.sessionId === "string" && /^[0-9a-f-]{36}$/i.test(parsed.sessionId) && typeof parsed.sequence === "number" && Number.isInteger(parsed.sequence) && parsed.sequence >= 0) {
+        return { sessionId: parsed.sessionId, sequence: parsed.sequence };
+      }
+    }
+    window.sessionStorage.setItem(key, JSON.stringify({ sessionId: fallbackId, sequence: 0 }));
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+  return { sessionId: fallbackId, sequence: 0 };
+}
+
+function saveTabSequence(uid: string, sessionId: string, sequence: number): void {
+  try {
+    window.sessionStorage.setItem(`englishgo:presence-tab:${uid}`, JSON.stringify({ sessionId, sequence }));
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+}
+
 export default function StudyOnlineTracker({ uid }: { uid: string | null }) {
   useEffect(() => {
     if (!uid) return;
-    const sessionId = typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, digit => (Number(digit) ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> Number(digit) / 4).toString(16));
-    let sequence = 0;
+    const restored = readTabSession(uid);
+    const sessionId = restored.sessionId;
+    let sequence = restored.sequence;
     let disposed = false;
     let day = studyDateKey();
     let lastTick = performance.now();
@@ -28,6 +55,13 @@ export default function StudyOnlineTracker({ uid }: { uid: string | null }) {
     let pendingDay = day;
     let inFlight = false;
     let reachedGoal = false;
+    let reclaimTimer: number | null = null;
+    const clearReclaim = () => {
+      if (reclaimTimer !== null) {
+        window.clearTimeout(reclaimTimer);
+        reclaimTimer = null;
+      }
+    };
     const show = () => {
       const waiting = pendingDay === day ? pending?.elapsedSeconds ?? 0 : 0;
       if (!disposed) publishOnlinePresence(uid, { dateKey: day, seconds: seconds + elapsed + waiting, totalSeconds: totalSeconds + elapsed + waiting, running: active && ownsSession, synced });
@@ -45,9 +79,16 @@ export default function StudyOnlineTracker({ uid }: { uid: string | null }) {
     };
     const sync = async () => {
       if (inFlight || !navigator.onLine) return;
+      clearReclaim();
       inFlight = true;
       // Retrying the same sequence makes a lost response safe to replay.
-      if (!pending) { pending = { sessionId, sequence: ++sequence, elapsedSeconds: elapsed, active, dateKey: day }; pendingDay = day; elapsed = 0; }
+      if (!pending) {
+        sequence += 1;
+        saveTabSequence(uid, sessionId, sequence);
+        pending = { sessionId, sequence, elapsedSeconds: elapsed, active, dateKey: day };
+        pendingDay = day;
+        elapsed = 0;
+      }
       const sent = pending;
       const sentDay = pendingDay;
       const controller = new AbortController();
@@ -69,6 +110,13 @@ export default function StudyOnlineTracker({ uid }: { uid: string | null }) {
         reachedGoal = seconds >= 600;
         publishStudyStreak(uid, data);
         show();
+        // If another tab briefly held the server lease, reclaim swiftly once it expires instead of staying paused for 60s.
+        if (active && !ownsSession) {
+          reclaimTimer = window.setTimeout(() => {
+            reclaimTimer = null;
+            if (!disposed && active && !ownsSession) void sync();
+          }, 12000);
+        }
       } catch {
         synced = false;
         ownsSession = false;
@@ -86,7 +134,17 @@ export default function StudyOnlineTracker({ uid }: { uid: string | null }) {
       show();
       void sync();
     };
-    const onPageHide = () => { tick(); active = false; void sync(); };
+    const onFocus = () => {
+      tick();
+      const nextActive = document.visibilityState === "visible" && navigator.onLine;
+      const becameActive = !active && nextActive;
+      active = nextActive;
+      if (becameActive || (active && !ownsSession && !pending)) {
+        show();
+        void sync();
+      }
+    };
+    const onPageHide = () => { clearReclaim(); tick(); active = false; void sync(); };
     const ticks = window.setInterval(() => {
       tick();
       if (active && ownsSession && !reachedGoal && seconds + elapsed >= 600) { reachedGoal = true; void sync(); }
@@ -96,17 +154,20 @@ export default function StudyOnlineTracker({ uid }: { uid: string | null }) {
       if (active || (pending && document.visibilityState === "visible")) void sync();
     }, 60000);
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onFocus);
     window.addEventListener("online", onVisibility);
     window.addEventListener("offline", onVisibility);
     window.addEventListener("pagehide", onPageHide);
     window.addEventListener("pageshow", onVisibility);
     void sync();
     return () => {
+      clearReclaim();
       tick(); active = false; disposed = true;
       void sync();
       window.clearInterval(ticks);
       window.clearInterval(heartbeat);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onFocus);
       window.removeEventListener("online", onVisibility);
       window.removeEventListener("offline", onVisibility);
       window.removeEventListener("pagehide", onPageHide);

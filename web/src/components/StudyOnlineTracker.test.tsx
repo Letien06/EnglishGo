@@ -93,3 +93,24 @@ it("does not count a suspended clock jump or carry yesterday's displayed seconds
   await advance(1000);
   expect(readOnlinePresence(uid)).toMatchObject({ dateKey: "2026-10-08", seconds: 0 });
 });
+
+it("reuses the tab sessionId across reloads and quickly reclaims a contended lease when active", async () => {
+  const uid = learner();
+  const first = render(<StudyOnlineTracker uid={uid} />); await settle();
+  const firstBody = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+  first.unmount();
+  await settle();
+
+  // Simulate brief lease contention on reload, then available on reclaim retry.
+  vi.mocked(fetch)
+    .mockResolvedValueOnce(response(0, false))
+    .mockResolvedValueOnce(response(0, true));
+  render(<StudyOnlineTracker uid={uid} />); await settle();
+  const reloadBody = JSON.parse(String(vi.mocked(fetch).mock.calls[2][1]?.body));
+  expect(reloadBody.sessionId).toBe(firstBody.sessionId);
+  expect(reloadBody.sequence).toBeGreaterThan(firstBody.sequence);
+  expect(readOnlinePresence(uid)).toMatchObject({ synced: true, running: false });
+
+  await advance(12000);
+  expect(readOnlinePresence(uid)).toMatchObject({ synced: true, running: true });
+});

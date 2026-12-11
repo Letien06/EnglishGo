@@ -12,6 +12,7 @@ interface RoadmapStep {
   href: string;
   tag: string;
   icon: DashboardIconName;
+  tone: "gold" | "teal" | "sky" | "coral" | "plum";
 }
 
 interface RoadmapStage {
@@ -35,9 +36,9 @@ const STAGES: readonly RoadmapStage[] = [
     summary: "Nắm từ vựng TOEIC cốt lõi, ngữ pháp nền tảng và làm quen nhịp nghe Part 1–2.",
     dailyPace: "20–30 phút/ngày · 15 từ mới + 1 bài Part 1 + 10 câu Ngữ pháp",
     steps: [
-      { title: "Học bộ từ vựng TOEIC nền tảng", subtitle: "Ghi nhớ bằng Flashcard lặp lại ngắt quãng SM-2", href: "/vocab", tag: "Từ vựng", icon: "vocab" },
-      { title: "Nắm chắc Ngữ pháp trọng tâm", subtitle: "12 chủ điểm hay ra nhất trong Part 5", href: "/read/grammar", tag: "Ngữ pháp", icon: "reading" },
-      { title: "Luyện Nghe Part 1: Mô tả tranh", subtitle: "Bắt động từ hành động & danh từ vị trí quen thuộc", href: "/listen?part=part1", tag: "Part 1", icon: "listening" },
+      { title: "Học bộ từ vựng TOEIC nền tảng", subtitle: "Ghi nhớ bằng Flashcard lặp lại ngắt quãng SM-2", href: "/vocab", tag: "Từ vựng", icon: "vocab", tone: "gold" },
+      { title: "Nắm chắc Ngữ pháp trọng tâm", subtitle: "12 chủ điểm hay ra nhất trong Part 5", href: "/read/grammar", tag: "Ngữ pháp", icon: "reading", tone: "teal" },
+      { title: "Luyện Nghe Part 1: Mô tả tranh", subtitle: "Bắt động từ hành động & danh từ vị trí quen thuộc", href: "/listen?part=part1", tag: "Part 1", icon: "listening", tone: "sky" },
     ],
   },
   {
@@ -49,9 +50,9 @@ const STAGES: readonly RoadmapStage[] = [
     summary: "Nâng phản xạ Hỏi–Đáp Part 2, Hội thoại Part 3 và làm chủ tốc độ Part 5–6.",
     dailyPace: "30–40 phút/ngày · 20 câu Nghe + 20 câu Đọc + Ôn từ đến hạn",
     steps: [
-      { title: "Luyện Nghe Part 2 & Part 3", subtitle: "Nhận diện bẫy đồng âm và câu trả lời gián tiếp", href: "/listen?part=part2", tag: "Nghe sâu", icon: "listening" },
-      { title: "Luyện Đọc Part 5 & Part 6", subtitle: "Tối ưu tốc độ chọn từ loại, thì và điền đoạn văn", href: "/read?part=part5", tag: "Part 5–6", icon: "reading" },
-      { title: "Ôn từ đến hạn & câu làm sai", subtitle: "Củng cố lại các điểm yếu để không mất điểm oan", href: "/vocab/review", tag: "Ôn tập", icon: "target" },
+      { title: "Luyện Nghe Part 2 & Part 3", subtitle: "Nhận diện bẫy đồng âm và câu trả lời gián tiếp", href: "/listen?part=part2", tag: "Nghe sâu", icon: "listening", tone: "sky" },
+      { title: "Luyện Đọc Part 5 & Part 6", subtitle: "Tối ưu tốc độ chọn từ loại, thì và điền đoạn văn", href: "/read?part=part5", tag: "Part 5–6", icon: "reading", tone: "teal" },
+      { title: "Ôn từ đến hạn & câu làm sai", subtitle: "Củng cố lại các điểm yếu để không mất điểm oan", href: "/vocab/review", tag: "Ôn tập", icon: "target", tone: "gold" },
     ],
   },
   {
@@ -63,9 +64,9 @@ const STAGES: readonly RoadmapStage[] = [
     summary: "Chinh phục bài nói dài Part 4, đọc hiểu đa đoạn Part 7 và luyện nghe chép sâu.",
     dailyPace: "40–50 phút/ngày · Nghe chép + Part 7 + Luyện viết tư duy",
     steps: [
-      { title: "Nghe chép từng câu (Audio Dictation)", subtitle: "Gỡ nút thắt nối âm, nuốt âm trong hội thoại thực tế", href: "/listen/audio-dictation", tag: "Nghe chép", icon: "listening" },
-      { title: "Chinh phục Đọc hiểu Part 7", subtitle: "Rèn kỹ năng scan/skim và liên kết thông tin đa đoạn", href: "/read?part=part7", tag: "Part 7", icon: "reading" },
-      { title: "Luyện Viết phản hồi AI", subtitle: "Củng cố cấu trúc câu và vốn diễn đạt chuyên nghiệp", href: "/ai/writing", tag: "AI Writing", icon: "writing" },
+      { title: "Nghe chép từng câu (Audio Dictation)", subtitle: "Gỡ nút thắt nối âm, nuốt âm trong hội thoại thực tế", href: "/listen/audio-dictation", tag: "Nghe chép", icon: "listening", tone: "sky" },
+      { title: "Chinh phục Đọc hiểu Part 7", subtitle: "Rèn kỹ năng scan/skim và liên kết thông tin đa đoạn", href: "/read?part=part7", tag: "Part 7", icon: "reading", tone: "teal" },
+      { title: "Luyện Viết phản hồi AI", subtitle: "Củng cố cấu trúc câu và vốn diễn đạt chuyên nghiệp", href: "/ai/writing", tag: "AI Writing", icon: "writing", tone: "plum" },
     ],
   },
   {
@@ -77,9 +78,9 @@ const STAGES: readonly RoadmapStage[] = [
     summary: "Luyện đề Full Test 200 câu đúng áp lực thời gian và rà soát toàn bộ lỗ hổng cuối.",
     dailyPace: "45–60 phút/ngày · 1 Mini/Full Test + Chữa kỹ từng câu sai",
     steps: [
-      { title: "Làm đề thi thử TOEIC chuẩn", subtitle: "Căn giờ 120 phút thật và phân tích điểm từng Part", href: "/practice", tag: "Full Test", icon: "practice" },
-      { title: "Vá lỗi sai & ôn từ học thuật", subtitle: "Xử lý dứt điểm nhóm câu hay nhầm và từ đồng nghĩa", href: "/vocab/review", tag: "Vá lỗ hổng", icon: "target" },
-      { title: "Nghe chép Video thực tế", subtitle: "Giữ độ nhạy tai ở tốc độ nói tự nhiên của người bản xứ", href: "/listen/dictation", tag: "Video", icon: "video" },
+      { title: "Làm đề thi thử TOEIC chuẩn", subtitle: "Căn giờ 120 phút thật và phân tích điểm từng Part", href: "/practice", tag: "Full Test", icon: "practice", tone: "coral" },
+      { title: "Vá lỗi sai & ôn từ học thuật", subtitle: "Xử lý dứt điểm nhóm câu hay nhầm và từ đồng nghĩa", href: "/vocab/review", tag: "Vá lỗ hổng", icon: "target", tone: "gold" },
+      { title: "Nghe chép Video thực tế", subtitle: "Giữ độ nhạy tai ở tốc độ nói tự nhiên của người bản xứ", href: "/listen/dictation", tag: "Video", icon: "video", tone: "plum" },
     ],
   },
 ];
@@ -218,7 +219,7 @@ export default function StudyRoadmap({
 
           <div className={styles.roadmapStepsGrid}>
             {stage.steps.map((step, idx) => (
-              <Link key={step.title} href={step.href} className={styles.roadmapStepCard}>
+              <Link key={step.title} href={step.href} className={styles.roadmapStepCard} data-tone={step.tone}>
                 <div className={styles.roadmapStepHead}>
                   <span className={styles.roadmapStepIcon}>
                     <DashboardIcon name={step.icon} />

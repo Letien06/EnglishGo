@@ -44,16 +44,18 @@
 .primaryButton svg:last-child { transition: transform 180ms var(--listen-ease); }
 .heroNote { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--listen-hero-muted); font-size: .68rem; }
 .heroNote svg { width: 14px; height: 14px; }
-.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
-.stat { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: var(--space-3); padding: var(--space-4) var(--space-3); border: 1px solid var(--line); border-radius: var(--listen-radius); background: linear-gradient(150deg, var(--surface), var(--surface-soft)); box-shadow: var(--listen-shadow); }
-.stat dt { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); color: var(--muted); font-size: .78rem; font-weight: 700; }
-.statIcon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--radius-sm); background: var(--teal-soft); color: var(--listen-teal); }
-.stat[data-tone="blue"] .statIcon { color: var(--listen-blue); background: var(--info-soft); }
-.stat[data-tone="gold"] .statIcon { color: var(--warning-ink); background: var(--warning-soft); }
-.stat dd { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-size: clamp(1.6rem, 2.5vw, 2.1rem); font-weight: 800; letter-spacing: -.05em; line-height: 1.1; }
-.stat dd span { font-family: var(--font-body); font-size: .7rem; letter-spacing: 0; font-weight: 500; color: var(--muted); }
-.stat[data-tone="teal"] dd > span { display: block; min-height: 1.6em; line-height: 1.6; }
-.stat p { min-height: 3.2em; font-size: .7rem; color: var(--muted); line-height: 1.6; }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+.stat { position: relative; overflow: hidden; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-3); padding: var(--space-5) var(--space-4); border: 1px solid var(--line); border-radius: var(--listen-radius); background: radial-gradient(circle at 92% 10%, color-mix(in srgb, var(--stat-glow, var(--teal-line)) 18%, transparent), transparent 62%), linear-gradient(155deg, color-mix(in srgb, var(--surface) 96%, white 4%), var(--surface)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--listen-shadow); transition: transform 180ms var(--listen-ease), border-color 180ms var(--listen-ease), box-shadow 180ms var(--listen-ease); }
+.stat[data-tone="teal"] { --stat-glow: var(--jade2); }
+.stat[data-tone="blue"] { --stat-glow: var(--azure2); }
+.stat[data-tone="gold"] { --stat-glow: var(--primary); }
+.stat dt { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); color: var(--ink2); font-size: .78rem; font-weight: 700; }
+.statIcon { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--teal-line) 45%, transparent); background: var(--teal-soft); color: var(--listen-teal); }
+.stat[data-tone="blue"] .statIcon { color: var(--listen-blue); background: var(--info-soft); border-color: color-mix(in srgb, var(--info-line) 45%, transparent); }
+.stat[data-tone="gold"] .statIcon { color: var(--warning-ink); background: var(--warning-soft); border-color: color-mix(in srgb, var(--warning-line) 45%, transparent); }
+.stat dd { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 4px; font-family: var(--font-display); font-variant-numeric: tabular-nums; font-size: clamp(1.65rem, 2.4vw, 2.15rem); font-weight: 800; letter-spacing: -.045em; line-height: 1.1; color: var(--text); }
+.stat dd > span:last-child { font-family: var(--font-body); font-size: .78rem; letter-spacing: 0; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.stat p { min-height: 2.8em; font-size: .72rem; color: var(--muted); line-height: 1.55; }
 .topline { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); color: var(--muted); }
 .skillSwitch { display: flex; padding: var(--space-1); border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface-soft); }
 .skillSwitch a { display: flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 36px; padding: var(--space-2) var(--space-4); border-radius: var(--radius-pill); color: var(--muted); font-size: .75rem; font-weight: 700; text-decoration: none; }

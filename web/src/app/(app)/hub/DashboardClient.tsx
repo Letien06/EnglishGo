@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import AnimatedNumber from "@/components/AnimatedNumber";
 import useDialogFocus from "@/components/useDialogFocus";
 import { GOAL_KEYS, isDashboardDate, type DashboardPeriod, type DashboardPreferences, type DashboardStats, type DashboardView, type GoalKey } from "@/lib/dashboard-model";
 import { DashboardIcon, StudyCompanion } from "./DashboardArt";
@@ -233,7 +234,7 @@ export default function DashboardClient({ initial, uid }: { initial: DashboardVi
             <span className={styles.goalsPill}>TỪNG BƯỚC MỖI NGÀY</span>
             <h3>Tiến độ trong ngày</h3>
             <p>Những bước nhỏ đều đặn tạo nên kết quả lớn.</p>
-            <div className={styles.goalCount}><strong>{completed}<span>/{enabled.length}</span></strong><span>mục tiêu hoàn thành</span></div>
+            <div className={styles.goalCount}><strong><AnimatedNumber value={completed} /><span>/{enabled.length}</span></strong><span>mục tiêu hoàn thành</span></div>
             <div className={styles.miniRings}>{enabled.map(key => <div key={key}><Ring percent={((initial.today[key] ?? 0) / preferences.dailyGoals[key].target) * 100} color={skills[key].color}><DashboardIcon name={key} /></Ring><span>{skills[key].label}</span></div>)}</div>
             {!enabled.length && <p className={styles.helper}>Bật mục tiêu để xây dựng thói quen học mỗi ngày.</p>}
           </div>
@@ -278,9 +279,9 @@ export default function DashboardClient({ initial, uid }: { initial: DashboardVi
               <div className={styles.scoreFooter}><button type="submit" className={styles.textButton} disabled={saving || !scoreDirty}>{saving && modal === null ? "Đang lưu…" : "Lưu điểm"}</button><small role="status">{scoreStatus}</small></div>
             </form>
           </article>
-          <article className={`${styles.overviewCard} ${styles.scoreProgress}`}><h2>Điểm còn thiếu</h2><Ring percent={current == null ? 0 : (current / Math.max(1, preferences.targetScore)) * 100} color="var(--primary)"><strong>{remaining == null ? "—" : remaining > 0 ? `+${remaining}` : "✓"}</strong><span>{remaining == null ? "Nhập điểm hiện tại" : remaining > 0 ? "điểm cần đạt thêm" : "Đã đạt mục tiêu!"}</span></Ring><p className={styles.helper}>Mục tiêu <b>{preferences.targetScore}</b> / 990 điểm</p></article>
-          <article className={`${styles.overviewCard} ${styles.examCard}`}><h2>Số ngày đến ngày thi</h2><div className={styles.examContent}><span className={styles.largeIcon}><DashboardIcon name="calendar" /></span>{daysToExam == null ? <h3>Chưa đặt ngày thi</h3> : <><strong className={styles.countdown}>{Math.max(0, daysToExam)}<small>ngày</small></strong><p>{daysToExam < 0 ? "Đã qua ngày thi · " : daysToExam === 0 ? "Ngày thi hôm nay · " : "Ngày thi · "}{displayDate(preferences.examDate!)}</p></>}<button className={styles.primaryButton} onClick={() => openModal("exam")}><DashboardIcon name="calendar" />{daysToExam == null ? "Đặt ngày thi" : "Đổi ngày thi"}</button></div></article>
-          <article className={styles.overviewCard}><h2>Động lực học</h2><div className={styles.motivation}><span className={`${styles.iconTile} ${styles.flame}`}><DashboardIcon name="flame" /></span><div><span>Chuỗi ngày học</span><strong className={styles.streak}>{streakDays} <small>ngày</small></strong><p>Dài nhất đã ghi nhận: {longestStreakDays == null ? "—" : `${longestStreakDays} ngày`}</p></div></div><div className={styles.motivation}><span className={styles.iconTile}><DashboardIcon name="target" /></span><div><span>XP trọn đời</span><strong>{initial.totalXp.toLocaleString("vi-VN")} <small>XP</small></strong><p>Tích lũy từ hoạt động học</p></div></div><Link href="/leaderboard" className={styles.textButton}>Xem bảng xếp hạng <DashboardIcon name="arrow" /></Link></article>
+          <article className={`${styles.overviewCard} ${styles.scoreProgress}`}><h2>Điểm còn thiếu</h2><Ring percent={current == null ? 0 : (current / Math.max(1, preferences.targetScore)) * 100} color="var(--primary)"><strong>{remaining == null ? "—" : remaining > 0 ? <AnimatedNumber value={remaining} format={(n) => `+${n}`} /> : "✓"}</strong><span>{remaining == null ? "Nhập điểm hiện tại" : remaining > 0 ? "điểm cần đạt thêm" : "Đã đạt mục tiêu!"}</span></Ring><p className={styles.helper}>Mục tiêu <b>{preferences.targetScore}</b> / 990 điểm</p></article>
+          <article className={`${styles.overviewCard} ${styles.examCard}`}><h2>Số ngày đến ngày thi</h2><div className={styles.examContent}><span className={styles.largeIcon}><DashboardIcon name="calendar" /></span>{daysToExam == null ? <h3>Chưa đặt ngày thi</h3> : <><strong className={styles.countdown}><AnimatedNumber value={Math.max(0, daysToExam)} /><small>ngày</small></strong><p>{daysToExam < 0 ? "Đã qua ngày thi · " : daysToExam === 0 ? "Ngày thi hôm nay · " : "Ngày thi · "}{displayDate(preferences.examDate!)}</p></>}<button className={styles.primaryButton} onClick={() => openModal("exam")}><DashboardIcon name="calendar" />{daysToExam == null ? "Đặt ngày thi" : "Đổi ngày thi"}</button></div></article>
+          <article className={styles.overviewCard}><h2>Động lực học</h2><div className={styles.motivation}><span className={`${styles.iconTile} ${styles.flame}`}><DashboardIcon name="flame" /></span><div><span>Chuỗi ngày học</span><strong className={styles.streak}><AnimatedNumber value={streakDays} /> <small>ngày</small></strong><p>Dài nhất đã ghi nhận: {longestStreakDays == null ? "—" : `${longestStreakDays} ngày`}</p></div></div><div className={styles.motivation}><span className={styles.iconTile}><DashboardIcon name="target" /></span><div><span>XP trọn đời</span><strong><AnimatedNumber value={initial.totalXp} format={(n) => n.toLocaleString("vi-VN")} /> <small>XP</small></strong><p>Tích lũy từ hoạt động học</p></div></div><Link href="/leaderboard" className={styles.textButton}>Xem bảng xếp hạng <DashboardIcon name="arrow" /></Link></article>
         </div>
       </section>
 
@@ -297,7 +298,7 @@ export default function DashboardClient({ initial, uid }: { initial: DashboardVi
           const value = stats?.metrics[card.key] ?? null;
           return <button key={card.key} className={`${styles.statCard} ${card.key === "speaking" ? styles.statCardMuted : ""}`} onClick={() => openModal(card.key)} aria-label={`Chi tiết ${card.label}`} style={{ "--tile-color": card.color } as CSSProperties}>
             <span className={styles.iconTile}><DashboardIcon name={card.key === "studySeconds" ? "clock" : card.key} /></span>
-            <div className={styles.statCopy}><h3>{card.label}</h3>{loading ? <span className={styles.numberSkeleton} /> : <strong>{value == null ? "—" : card.key === "studySeconds" ? timeLabel(value) : `${value.toLocaleString("vi-VN")} ${card.unit}`}</strong>}<p>{loading ? "Đang tải" : card.key === "speaking" ? "Sắp ra mắt" : value == null ? "Chưa có dữ liệu đo lường" : `${periodLabel} · ${value === 0 ? "Chưa luyện" : "Đã ghi nhận"}`}</p></div><DashboardIcon name="chevron" className={styles.chevron} />
+            <div className={styles.statCopy}><h3>{card.label}</h3>{loading ? <span className={styles.numberSkeleton} /> : <strong>{value == null ? "—" : card.key === "studySeconds" ? timeLabel(value) : <AnimatedNumber value={value} format={(n) => `${n.toLocaleString("vi-VN")} ${card.unit}`} />}</strong>}<p>{loading ? "Đang tải" : card.key === "speaking" ? "Sắp ra mắt" : value == null ? "Chưa có dữ liệu đo lường" : `${periodLabel} · ${value === 0 ? "Chưa luyện" : "Đã ghi nhận"}`}</p></div><DashboardIcon name="chevron" className={styles.chevron} />
           </button>;
         })}</div>
       </section>

@@ -141,7 +141,7 @@ function OnlineClock({ uid, confirmed, qualified }: { uid: string; confirmed?: n
   const current = presence?.dateKey === studyDateKey() ? presence : undefined;
   const seconds = current?.seconds ?? confirmed;
   const label = seconds == null ? "--:--" : onlineTimeLabel(seconds);
-  const detail = `Hôm nay: ${label}. ${qualified ? "Đã giữ chuỗi hôm nay." : "Online đủ 10 phút hoặc hoàn thành một hoạt động học để giữ chuỗi."} ${current ? `Tổng thời gian truy cập: ${onlineTimeLabel(current.totalSeconds)}. ${!current.synced ? "Đang chờ kết nối." : !current.running ? "Bộ đếm đang tạm dừng." : "Đang tính thời gian."}` : "Đang tải thời gian."}`;
+  const detail = `Hôm nay: ${label}. ${qualified ? "Đã giữ chuỗi hôm nay." : "Online đủ 10 phút hoặc hoàn thành một hoạt động học để giữ chuỗi."} ${current ? `Tổng thời gian truy cập: ${onlineTimeLabel(current.totalSeconds)}. ${!current.synced ? "Đang chờ kết nối." : !current.running ? "Đang chờ nhận quyền đếm từ tab khác (sẽ tự chạy lại sau vài giây)." : "Đang tính thời gian."}` : "Đang tải thời gian."}`;
   return <details className="relative text-sm">
     <summary aria-label="Thời gian truy cập" className="inline-flex h-9 cursor-pointer list-none items-center gap-1 rounded-xl border border-line bg-surface-soft px-2.5 font-bold text-ink tabular-nums focus-visible:outline-2 focus-visible:outline-primary" title={detail}>
       <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></svg>
