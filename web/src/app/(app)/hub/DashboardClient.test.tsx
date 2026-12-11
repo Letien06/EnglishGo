@@ -230,4 +230,18 @@ describe("personal dashboard", () => {
     expect(input).toHaveValue("2026-10-17");
     expect(screen.getByText("Chưa đặt ngày thi")).toBeInTheDocument();
   });
+
+  it("renders a 4-stage TOEIC study roadmap aligned to current score and lets learners inspect each stage", () => {
+    render(<DashboardClient initial={fixture()} />);
+    const roadmap = screen.getByRole("region", { name: "Lộ trình học TOEIC" });
+    expect(within(roadmap).getByRole("heading", { name: "Lộ trình chinh phục 750 TOEIC" })).toBeInTheDocument();
+    const tabs = within(roadmap).getAllByRole("tab");
+    expect(tabs).toHaveLength(4);
+    expect(tabs[1]).toHaveAttribute("aria-selected", "true");
+    expect(within(roadmap).getByRole("link", { name: /Luyện Nghe Part 2 & Part 3/ })).toHaveAttribute("href", "/listen?part=part2");
+
+    fireEvent.click(tabs[3]);
+    expect(tabs[3]).toHaveAttribute("aria-selected", "true");
+    expect(within(roadmap).getByRole("link", { name: /Làm đề thi thử TOEIC chuẩn/ })).toHaveAttribute("href", "/practice");
+  });
 });
