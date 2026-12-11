@@ -145,7 +145,7 @@ function OnlineClock({ uid, confirmed, qualified }: { uid: string; confirmed?: n
   return <details className="relative text-sm">
     <summary aria-label="Thời gian truy cập" className="inline-flex h-9 cursor-pointer list-none items-center gap-1 rounded-xl border border-line bg-surface-soft px-2.5 font-bold text-ink tabular-nums focus-visible:outline-2 focus-visible:outline-primary" title={detail}>
       <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></svg>
-      <span>{label}</span><span className="text-xs text-muted">{qualified ? "✓" : "/ 10:00"}</span>
+      <span>{label}</span><span className={qualified ? "text-xs text-muted" : "hidden text-xs text-muted sm:inline"}>{qualified ? "✓" : "/ 10:00"}</span>
     </summary>
     <div className="absolute right-0 top-full z-50 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-surface p-3 text-xs leading-relaxed text-ink shadow-lg">{detail}</div>
   </details>;

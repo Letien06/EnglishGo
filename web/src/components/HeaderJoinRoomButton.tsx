@@ -79,8 +79,8 @@ export default function HeaderJoinRoomButton() {
         aria-label="Nhập mã phòng đấu"
       >
         <span className="text-sm sm:text-base" aria-hidden="true">🔑</span>
-        <span className="hidden md:inline">Nhập mã phòng</span>
-        <span className="hidden sm:inline md:hidden">Mã phòng</span>
+        <span className="hidden 2xl:inline">Nhập mã phòng</span>
+        <span className="hidden sm:inline xl:hidden">Mã phòng</span>
       </button>
 
       {isOpen && typeof document !== "undefined" && createPortal(
