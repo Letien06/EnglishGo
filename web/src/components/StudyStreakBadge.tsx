@@ -19,9 +19,8 @@ export default function StudyStreakBadge({
 }) {
   const pathname = usePathname();
   const [snapshot, setSnapshot] = useState<{ uid: string; data: StudyStreakSnapshot } | null>(() => {
-    if (!uid) return null;
-    const data = readStudyStreakCache(uid)?.data ?? (initialStreak?.todayDateKey === studyDateKey() ? initialStreak : null);
-    return data ? { uid, data } : null;
+    if (!uid || !initialStreak) return null;
+    return { uid, data: initialStreak };
   });
 
   useEffect(() => {
@@ -130,13 +129,18 @@ export default function StudyStreakBadge({
 }
 
 function OnlineClock({ uid, confirmed, qualified }: { uid: string; confirmed?: number; qualified: boolean }) {
-  const [presence, setPresence] = useState<OnlinePresence | undefined>(() => readOnlinePresence(uid));
+  const [presence, setPresence] = useState<OnlinePresence | undefined>(undefined);
   useEffect(() => {
+    const sync = () => setPresence(readOnlinePresence(uid));
+    const raf = Promise.resolve().then(sync);
     const update = (event: Event) => {
-      if ((event as CustomEvent<{ uid: string }>).detail.uid === uid) setPresence(readOnlinePresence(uid));
+      if ((event as CustomEvent<{ uid: string }>).detail.uid === uid) sync();
     };
     window.addEventListener(ONLINE_PRESENCE_EVENT, update);
-    return () => window.removeEventListener(ONLINE_PRESENCE_EVENT, update);
+    return () => {
+      void raf;
+      window.removeEventListener(ONLINE_PRESENCE_EVENT, update);
+    };
   }, [uid]);
   const current = presence?.dateKey === studyDateKey() ? presence : undefined;
   const seconds = current?.seconds ?? confirmed;

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "@/components/IntentLink";
 import type { PracticeQuestion, PracticeSessionView } from "@/lib/services/practice";
-import { practiceDraftKey, readPracticeDraft } from "@/lib/practice-draft-storage";
+import { clearLocalPracticeDraft, readPracticeDraft } from "@/lib/practice-draft-storage";
 import { usePracticeDraftQueue } from "@/lib/practice-draft-queue";
 
 type PracticeAnswers = Record<string, { selectedOptionId: number | null; textResponse: string | null }>;
@@ -71,6 +71,7 @@ export default function PracticeSessionClient({ session, userUid }: { session: P
   const [status, setStatus] = useState("");
   const [remaining, setRemaining] = useState(() => initialRemainingSeconds(session));
   const [submitting, setSubmitting] = useState(false);
+  const [restarting, setRestarting] = useState(false);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [confirmExit, setConfirmExit] = useState(false);
   const [navFilter, setNavFilter] = useState<"all" | "unanswered" | "marked">("all");
@@ -83,7 +84,15 @@ export default function PracticeSessionClient({ session, userUid }: { session: P
   const markedRef = useRef(markedQuestionIds);
   const draftUpdatedAtRef = useRef(initialDraft.updatedAtMillis);
   const submittingRef = useRef(false);
+  const restartingRef = useRef(false);
+  const restartRequestIdRef = useRef<string | null>(null);
+  const lockedRef = useRef(initiallyExpired);
   const submitRef = useRef<(reason?: "manual" | "timeout") => void>(() => {});
+  const isLocked = initiallyExpired || remaining <= 0 || submitting || restarting;
+
+  useEffect(() => {
+    lockedRef.current = isLocked;
+  }, [isLocked]);
 
   useEffect(() => {
     answersRef.current = answers;
@@ -162,11 +171,12 @@ export default function PracticeSessionClient({ session, userUid }: { session: P
   }, [activeIndex, session.config, session.startedAtMillis, userUid]);
 
   function persistLocal(nextAnswers = answersRef.current, nextMarked = markedRef.current) {
+    if (initiallyExpired || lockedRef.current) return;
     draftQueue.enqueue(makeDraftPayload(nextAnswers, nextMarked), activeIndex);
   }
 
   function setAnswer(questionId: number, value: { selectedOptionId?: number | null; textResponse?: string | null }) {
-    if (submittingRef.current) return;
+    if (initiallyExpired || lockedRef.current || submittingRef.current) return;
     {
       const current = answersRef.current;
       const previous = current[String(questionId)] ?? { selectedOptionId: null, textResponse: null };
@@ -184,10 +194,12 @@ export default function PracticeSessionClient({ session, userUid }: { session: P
   }
 
   function clearAnswer(questionId: number) {
+    if (initiallyExpired || lockedRef.current || submittingRef.current) return;
     setAnswer(questionId, { selectedOptionId: null, textResponse: null });
   }
 
   function toggleMarked(questionId: number) {
+    if (initiallyExpired || lockedRef.current || submittingRef.current) return;
     {
       const current = markedRef.current;
       const next = new Set(current);
@@ -200,6 +212,7 @@ export default function PracticeSessionClient({ session, userUid }: { session: P
   }
 
   async function saveNow() {
+    if (initiallyExpired || lockedRef.current || submittingRef.current) return;
     setStatus("");
     persistLocal();
     draftQueue.retry();
@@ -207,12 +220,15 @@ export default function PracticeSessionClient({ session, userUid }: { session: P
   }
 
   async function submit(reason: "manual" | "timeout" = "manual") {
-    if (submittingRef.current) return;
+    if (submittingRef.current || restartingRef.current) return;
     submittingRef.current = true;
+    lockedRef.current = true;
     setSubmitting(true);
     setConfirmSubmit(false);
     setStatus(reason === "timeout" ? "Hết giờ, đang nộp bài..." : "Đang nộp bài...");
-    persistLocal();
+    if (!initiallyExpired) {
+      draftQueue.enqueue(makeDraftPayload(answersRef.current, markedRef.current), activeIndex);
+    }
     await draftQueue.pause();
     const payload = Object.entries(answersRef.current).map(([questionId, answer]) => ({
       questionId: Number(questionId),
@@ -240,21 +256,77 @@ export default function PracticeSessionClient({ session, userUid }: { session: P
       setStatus("Không thể nộp bài. Vui lòng kiểm tra kết nối và thử lại.");
       submittingRef.current = false;
       setSubmitting(false);
-      draftQueue.resume();
+      if (!initiallyExpired) {
+        lockedRef.current = remaining <= 0;
+        draftQueue.resume();
+      }
       return;
     }
     if (!response.ok || !result.success) {
       setStatus(result.error || "Submit failed");
       submittingRef.current = false;
       setSubmitting(false);
-      draftQueue.resume();
+      if (!initiallyExpired) {
+        lockedRef.current = remaining <= 0;
+        draftQueue.resume();
+      }
       return;
     }
     draftQueue.complete();
     router.replace(`/practice/review/${result.data!.attemptId}`);
   }
 
+  async function restartExpiredSession() {
+    if (restartingRef.current || submittingRef.current) return;
+    restartingRef.current = true;
+    setRestarting(true);
+    setStatus("");
+    await draftQueue.pause();
+    if (!restartRequestIdRef.current) {
+      restartRequestIdRef.current =
+        typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (d) =>
+              (Number(d) ^ ((crypto.getRandomValues(new Uint8Array(1))[0] & 15) >> (Number(d) / 4))).toString(16),
+            );
+    }
+    const cleanParams = new URLSearchParams({
+      mode: session.config.mode,
+      parts: session.config.parts.join(","),
+      time: String(session.config.durationMinutes),
+    });
+    try {
+      const response = await fetch(`/api/practice/tests/${session.test.id}/restart`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          expectedUid: userUid,
+          mode: session.config.mode,
+          parts: session.config.parts,
+          durationMinutes: session.config.durationMinutes,
+          expectedStartedAtMillis: session.startedAtMillis,
+          requestId: restartRequestIdRef.current,
+        }),
+      });
+      const result = (await response.json().catch(() => null)) as { success?: boolean; error?: string } | null;
+      if (!response.ok || !result?.success) {
+        setStatus(result?.error || "Không thể tạo lại bài thi lúc này. Vui lòng thử lại.");
+        restartingRef.current = false;
+        setRestarting(false);
+        return;
+      }
+      clearLocalPracticeDraft(userUid, session.config.sessionKey, session.startedAtMillis);
+      restartRequestIdRef.current = null;
+      router.replace(`/practice/session/${session.test.id}?${cleanParams.toString()}`);
+    } catch {
+      setStatus("Không thể tạo lại bài thi. Vui lòng kiểm tra kết nối và thử lại.");
+      restartingRef.current = false;
+      setRestarting(false);
+    }
+  }
+
   function goToQuestion(questionId: number) {
+    if (initiallyExpired || lockedRef.current) return;
     setActiveQuestionId(questionId);
     const nextIndex = questionIndexById.get(questionId) ?? 0;
     draftQueue.enqueue(makeDraftPayload(undefined, undefined, Date.now(), nextIndex), nextIndex);
@@ -327,8 +399,9 @@ export default function PracticeSessionClient({ session, userUid }: { session: P
   }, [initiallyExpired]);
 
   useEffect(() => {
+    if (isLocked) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (submittingRef.current || confirmSubmit || confirmExit) return;
+      if (lockedRef.current || submittingRef.current || confirmSubmit || confirmExit) return;
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.repeat) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
@@ -371,12 +444,6 @@ export default function PracticeSessionClient({ session, userUid }: { session: P
 
 
   if (initiallyExpired) {
-    const restartParams = new URLSearchParams({
-      mode: session.config.mode,
-      parts: session.config.parts.join(","),
-      time: String(session.config.durationMinutes),
-      reset: "1",
-    });
     const scopeLabel =
       session.config.mode === "exam"
         ? "Full Test"
@@ -405,22 +472,15 @@ export default function PracticeSessionClient({ session, userUid }: { session: P
           <div className="flex flex-wrap justify-center gap-3 pt-2">
             <button
               type="button"
-              disabled={submitting}
-              onClick={() => {
-                try {
-                  window.localStorage.removeItem(practiceDraftKey(userUid, session.config.sessionKey));
-                } catch {
-                  // Server reset still proceeds.
-                }
-                router.replace(`/practice/session/${session.test.id}?${restartParams.toString()}`);
-              }}
+              disabled={submitting || restarting}
+              onClick={() => void restartExpiredSession()}
               className="rounded-xl bg-primary px-5 py-2.5 text-sm font-extrabold text-gold-ink transition active:scale-95 disabled:opacity-50"
             >
-              Làm lại từ đầu
+              {restarting ? "Đang tạo lại…" : "Làm lại từ đầu"}
             </button>
             <button
               type="button"
-              disabled={submitting}
+              disabled={submitting || restarting}
               onClick={() => void submit("manual")}
               className="rounded-xl border border-line bg-surface-soft px-5 py-2.5 text-sm font-extrabold text-ink transition hover:border-primary disabled:opacity-50"
             >

@@ -23,6 +23,8 @@ export default function TestDashboardClient({ skill, part, initialTests, initial
   libraryTools?: ReactNode;
 }) {
   const authenticated = useAuthenticatedSession();
+  const [clientUid, setClientUid] = useState<string | null>(null);
+  const [partProgress, setPartProgress] = useState<Partial<Record<number, PartProgress>>>({});
   const [view, setView] = useState<{ uid: string | null; tests: DauToeicPartTest[]; resolved: boolean }>(() => {
     if (authenticated && initialProgressUid && !initialError) {
       return { uid: initialProgressUid, tests: initialTests, resolved: true };
@@ -35,6 +37,17 @@ export default function TestDashboardClient({ skill, part, initialTests, initial
     let controller: AbortController | undefined;
     let disposed = false;
 
+    const computeCachedPartProgress = (uid: string | null) => {
+      const next: Partial<Record<number, PartProgress>> = {};
+      if (authenticated && uid) {
+        for (const { number } of studyParts(skill)) {
+          const cached = progressCache.get(`${skill}:${number}:${uid}`);
+          if (cached && !isLearningLevelsDirty(skill, number, uid)) next[number] = summarizeTests(cached);
+        }
+      }
+      setPartProgress(next);
+    };
+
     if (authenticated && initialProgressUid && !activeLearnerId()) {
       setActiveLearnerId(initialProgressUid);
     }
@@ -42,7 +55,9 @@ export default function TestDashboardClient({ skill, part, initialTests, initial
     const refresh = async (forceNetwork = false) => {
       if (disposed) return;
       controller?.abort();
-      const uid = authenticated ? (activeLearnerId() ?? initialProgressUid ?? null) : null;
+      const storedUid = activeLearnerId();
+      setClientUid(storedUid);
+      const uid = authenticated ? (storedUid ?? initialProgressUid ?? null) : null;
       const key = `${skill}:${part}:${uid}`;
       const dirty = isLearningLevelsDirty(skill, part, uid);
       if (dirty) progressCache.delete(key);
@@ -51,6 +66,7 @@ export default function TestDashboardClient({ skill, part, initialTests, initial
         if (progressCache.size >= 32) progressCache.delete(progressCache.keys().next().value!);
         progressCache.set(key, initialTests);
         setView({ uid, tests: initialTests, resolved: true });
+        computeCachedPartProgress(uid);
         setProgressError(false);
         return;
       }
@@ -64,6 +80,7 @@ export default function TestDashboardClient({ skill, part, initialTests, initial
         : uid && previous.uid === uid
           ? previous
           : { uid, tests: fallbackTests, resolved: false });
+      computeCachedPartProgress(uid);
       setProgressError(false);
       if (!uid) return;
       const request = new AbortController();
@@ -77,6 +94,7 @@ export default function TestDashboardClient({ skill, part, initialTests, initial
         if (progressCache.size >= 32) progressCache.delete(progressCache.keys().next().value!);
         progressCache.set(key, payload.data.tests);
         setView({ uid, tests: payload.data.tests, resolved: true });
+        computeCachedPartProgress(uid);
       } catch {
         const latestUid = activeLearnerId() ?? initialProgressUid ?? null;
         if (!disposed && !request.signal.aborted && latestUid === uid) setProgressError(true);
@@ -90,7 +108,16 @@ export default function TestDashboardClient({ skill, part, initialTests, initial
         void refresh(true);
       }
     };
-    const onIdentity = () => { progressCache.clear(); void refresh(true); };
+    const onIdentity = () => {
+      progressCache.clear();
+      const nextStored = activeLearnerId();
+      setClientUid(nextStored);
+      setPartProgress({});
+      const nextUid = authenticated ? (nextStored ?? initialProgressUid ?? null) : null;
+      const fallbackTests = initialProgressUid && nextUid !== initialProgressUid ? stripPersonalProgress(initialTests) : initialTests;
+      setView({ uid: nextUid, tests: fallbackTests, resolved: false });
+      void refresh(true);
+    };
     void Promise.resolve().then(() => refresh(false));
     window.addEventListener(ACTIVE_LEARNER_UPDATED_EVENT, onIdentity);
     window.addEventListener(LEARNING_LEVELS_UPDATED_EVENT, onProgress);
@@ -102,16 +129,12 @@ export default function TestDashboardClient({ skill, part, initialTests, initial
     };
   }, [authenticated, initialError, initialProgressUid, initialTests, part, skill]);
 
-  const currentUid = activeLearnerId();
-  const effectiveUid = currentUid ?? (authenticated ? initialProgressUid : null);
+  const effectiveUid = authenticated ? (clientUid ?? initialProgressUid) : null;
   const safeFallbackTests = initialProgressUid && effectiveUid !== initialProgressUid ? stripPersonalProgress(initialTests) : initialTests;
   const tests = authenticated && effectiveUid && view.uid === effectiveUid ? view.tests : safeFallbackTests;
-  const partProgress: Partial<Record<number, PartProgress>> = {};
-  if (authenticated && effectiveUid) {
-    for (const { number } of studyParts(skill)) {
-      const cached = progressCache.get(`${skill}:${number}:${effectiveUid}`);
-      if (cached && !isLearningLevelsDirty(skill, number, effectiveUid)) partProgress[number] = summarizeTests(cached);
-    }
-  }
-  return <ListeningDashboard skill={skill} tests={tests} part={part} initialError={initialError} progressError={progressError} progressReady={!authenticated || (view.resolved && Boolean(effectiveUid) && view.uid === effectiveUid)} authenticated={authenticated} partProgress={partProgress} metadata={listeningMetadata} libraryTools={libraryTools} />;
+  // When the server hydrated personal progress (`initialProgressUid`) before AppShell's
+  // client bootstrap resolves `authenticated`, show loading state rather than flashing 0 done.
+  const waitingAuthBootstrap = !authenticated && Boolean(initialProgressUid);
+  const progressReady = !waitingAuthBootstrap && (!authenticated || (view.resolved && Boolean(effectiveUid) && view.uid === effectiveUid));
+  return <ListeningDashboard skill={skill} tests={tests} part={part} initialError={initialError} progressError={progressError} progressReady={progressReady} authenticated={authenticated} partProgress={partProgress} metadata={listeningMetadata} libraryTools={libraryTools} />;
 }

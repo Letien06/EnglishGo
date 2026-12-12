@@ -1097,15 +1097,28 @@ export async function getFilteredSessionForPart(
   };
 }
 
+const VALID_DUE_REVIEW_STATUSES = new Set<VocabProgressStatus>(["LEARNING", "REVIEWING", "MASTERED"]);
+const DUE_REVIEW_MAX_PAGES = 6;
+
+function isEligibleDueProgress(progress: VocabProgressDoc, uid: string, nowMillis: number): boolean {
+  if (progress.uid && progress.uid !== uid) return false;
+  if (!Number.isFinite(progress.wordId) || progress.wordId <= 0) return false;
+  if (!VALID_DUE_REVIEW_STATUSES.has(progress.status)) return false;
+  return progress.nextReviewAtMillis != null && progress.nextReviewAtMillis <= nowMillis;
+}
+
 export type DueVocabCountResult =
   | { status: "ok"; count: number }
   | { status: "error"; count: null }
   | { status: "unsupported"; count: null };
 
-export async function getDueVocabCountResult(uid: string): Promise<DueVocabCountResult> {
+export async function getDueVocabCountResult(
+  uid: string,
+  nowMillis: number = Date.now(),
+): Promise<DueVocabCountResult> {
   if (!uid?.trim()) return { status: "unsupported", count: null };
   try {
-    const query = progressCollection(uid).where("nextReviewAtMillis", "<=", Date.now());
+    const query = progressCollection(uid).where("nextReviewAtMillis", "<=", nowMillis);
     if (typeof (query as { count?: unknown }).count !== "function") {
       return { status: "unsupported", count: null };
     }
@@ -1120,8 +1133,11 @@ export async function getDueVocabCountResult(uid: string): Promise<DueVocabCount
   }
 }
 
-export async function countTotalDueVocabWords(uid: string): Promise<number | null> {
-  const result = await getDueVocabCountResult(uid);
+export async function countTotalDueVocabWords(
+  uid: string,
+  nowMillis: number = Date.now(),
+): Promise<number | null> {
+  const result = await getDueVocabCountResult(uid, nowMillis);
   return result.status === "ok" ? result.count : null;
 }
 
@@ -1132,42 +1148,105 @@ export async function getReviewSession(
   requireUid(uid);
   const now = Date.now();
   const safeSize = Math.max(1, Math.min(100, Math.trunc(size)));
-  const queryLimit = Math.max(safeSize * 2, safeSize + 20);
-  // Ask Firestore for due rows directly instead of downloading every word the
-  // learner has ever seen. The extra buffer handles legacy rows with an
-  // incomplete status while keeping the response small.
-  const [snapshot, countedDue] = await Promise.all([
-    progressCollection(uid)
-      .where("nextReviewAtMillis", "<=", now)
-      .orderBy("nextReviewAtMillis", "asc")
-      .limit(queryLimit)
-      .get(),
-    countTotalDueVocabWords(uid),
-  ]);
-  const scannedDocs = snapshot.docs.map(toProgressDoc);
-  const dueDocs = scannedDocs.filter(
-    (progress) => progress.status !== "NEW" && progress.nextReviewAtMillis != null && progress.nextReviewAtMillis <= now,
-  );
-  const selected = dueDocs.slice(0, safeSize);
-  const wordMap = await wordsByIds(selected.map((progress) => progress.wordId));
+  const pageSize = Math.max(safeSize * 2, 100);
+  const baseQuery = progressCollection(uid)
+    .where("nextReviewAtMillis", "<=", now)
+    .orderBy("nextReviewAtMillis", "asc");
 
-  const progressByWordId = new Map(selected.map((progress) => [progress.wordId, progress]));
+  // Run count aggregation in parallel using the exact same `now` timestamp.
+  const countedDuePromise = countTotalDueVocabWords(uid, now);
+
+  const seenWordIds = new Set<number>();
+  const selectedProgress: VocabProgressDoc[] = [];
+  const selectedWords = new Map<number, VocabWordDoc>();
+  let verifiedPlayableTotal = 0;
+  let ineligibleInScanned = 0;
+  let missingPlayableInChecked = 0;
+  let exhausted = false;
+  let cursorDoc: FirebaseFirestore.QueryDocumentSnapshot | null = null;
+
+  for (let page = 0; page < DUE_REVIEW_MAX_PAGES; page++) {
+    let pageQuery = baseQuery;
+    if (cursorDoc) {
+      if (typeof (pageQuery as { startAfter?: unknown }).startAfter !== "function") {
+        break;
+      }
+      pageQuery = (pageQuery as typeof baseQuery & {
+        startAfter: (doc: FirebaseFirestore.QueryDocumentSnapshot) => typeof baseQuery;
+      }).startAfter(cursorDoc);
+    }
+    const snapshot = await pageQuery.limit(pageSize).get();
+    const rawDocs = snapshot.docs;
+    if (rawDocs.length === 0) {
+      exhausted = true;
+      break;
+    }
+
+    const pageExhausted = rawDocs.length < pageSize;
+    cursorDoc = rawDocs[rawDocs.length - 1] ?? null;
+
+    const eligibleOnPage: VocabProgressDoc[] = [];
+    for (const rawDoc of rawDocs) {
+      const parsed = toProgressDoc(rawDoc);
+      if (!isEligibleDueProgress(parsed, uid, now) || seenWordIds.has(parsed.wordId)) {
+        ineligibleInScanned += 1;
+        continue;
+      }
+      seenWordIds.add(parsed.wordId);
+      eligibleOnPage.push(parsed);
+    }
+
+    // Batch-resolve playable words. If this page exhausted the collection, verify
+    // every eligible word on the page so we can report an exact total even if count() failed.
+    const chunkSize = Math.max(safeSize, 50);
+    for (let offset = 0; offset < eligibleOnPage.length; offset += chunkSize) {
+      if (!pageExhausted && selectedProgress.length >= safeSize) break;
+      const chunk = eligibleOnPage.slice(offset, offset + chunkSize);
+      const wordMap = await wordsByIds(chunk.map((item) => item.wordId));
+      for (const progress of chunk) {
+        const word = wordMap.get(progress.wordId);
+        if (!word) {
+          missingPlayableInChecked += 1;
+          continue;
+        }
+        verifiedPlayableTotal += 1;
+        if (selectedProgress.length < safeSize) {
+          selectedProgress.push(progress);
+          selectedWords.set(word.id, word);
+        }
+      }
+    }
+
+    if (pageExhausted) {
+      exhausted = true;
+      break;
+    }
+    if (selectedProgress.length >= safeSize) {
+      break;
+    }
+  }
+
+  const countedDue = await countedDuePromise;
+  const progressByWordId = new Map(selectedProgress.map((progress) => [progress.wordId, progress]));
   const words = orderWordsForReview(
-    selected.flatMap((progress) => { const word = wordMap.get(progress.wordId); return word ? [word] : []; }),
-    progressByWordId, now,
+    selectedProgress.flatMap((progress) => {
+      const word = selectedWords.get(progress.wordId);
+      return word ? [word] : [];
+    }),
+    progressByWordId,
+    now,
   ).map((word) => toWordCard(word, progressByWordId.get(word.id)?.status === "MASTERED"));
 
-  const missingPlayableInSelected = selected.length - words.length;
-  const ineligibleInScanned = scannedDocs.length - dueDocs.length;
-
   let totalDueWords: number | null;
-  if (snapshot.docs.length < queryLimit) {
-    // Full scan completed within queryLimit: exact count without trusting stale/failed aggregation.
-    totalDueWords = Math.max(words.length, dueDocs.length - missingPlayableInSelected);
-  } else if (countedDue !== null) {
-    totalDueWords = Math.max(words.length, countedDue - ineligibleInScanned - missingPlayableInSelected);
+  if (exhausted) {
+    // Full scan reached end of due collection and verified every eligible word's content.
+    totalDueWords = verifiedPlayableTotal;
+  } else if (countedDue !== null && ineligibleInScanned === 0 && missingPlayableInChecked === 0) {
+    // Clean sample + successful count aggregation with the same `now` cutoff.
+    totalDueWords = Math.max(words.length, countedDue);
   } else {
-    // Truncated scan + count aggregation failure: do NOT report queryLimit (e.g. 100) as account total.
+    // Truncated scan with either failed count aggregation or dirty/deleted records observed:
+    // never report a partial scan size or stale profile value as account total.
     totalDueWords = null;
   }
 

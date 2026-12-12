@@ -9,6 +9,7 @@ const cache = new Map<string, { savedAt: number; progress: PartProgress }>();
 
 export default function useListeningPartProgress(part: number, enabled: boolean, skill: StudySkill = "listening") {
   const [view, setView] = useState<{ uid: string; parts: Partial<Record<number, PartProgress>> } | null>(null);
+  const [currentUid, setCurrentUid] = useState<string | null>(null);
 
   useEffect(() => {
     let controller: AbortController | undefined;
@@ -17,6 +18,7 @@ export default function useListeningPartProgress(part: number, enabled: boolean,
       if (disposed || !enabled) return;
       controller?.abort();
       const uid = activeLearnerId();
+      setCurrentUid(uid);
       if (!uid) return;
       const request = new AbortController();
       controller = request;
@@ -59,7 +61,7 @@ export default function useListeningPartProgress(part: number, enabled: boolean,
       };
       await Promise.all(Array.from({ length: Math.min(2, pendingParts.length) }, worker));
     };
-    const onIdentity = () => { cache.clear(); setView(null); void load(); };
+    const onIdentity = () => { cache.clear(); setCurrentUid(activeLearnerId()); setView(null); void load(); };
     const onProgress = (event: Event) => {
       if ((event as CustomEvent<{ skill?: string }>).detail?.skill === skill) void load();
     };
@@ -73,5 +75,5 @@ export default function useListeningPartProgress(part: number, enabled: boolean,
       window.removeEventListener(LEARNING_LEVELS_UPDATED_EVENT, onProgress);
     };
   }, [enabled, part, skill]);
-  return enabled && view?.uid === activeLearnerId() ? view.parts : {};
+  return enabled && currentUid && view?.uid === currentUid ? view.parts : {};
 }

@@ -15,6 +15,7 @@ export interface ContentQualityAnswerInput {
 }
 
 export interface ContentQualityAttemptInput {
+  attemptId?: string | number;
   testId: number;
   submittedAtMillis: number;
   elapsedMillis: number;
@@ -56,12 +57,13 @@ export interface ContentQualityDashboard {
 }
 
 const SUMMARY_REF = ["contentQualitySummary", "current"] as const;
-const BATCH_CHUNK_SIZE = 200;
+const RECEIPTS_COLLECTION = "contentQualityReceipts";
+const TX_CHUNK_SIZE = 25;
 
 /**
  * Maintains aggregate-only admin analytics while an attempt is submitted.
- * Uses lock-free atomic increments on the global summary and batched reads +
- * WriteBatches for per-question quality stats instead of a 201-doc transaction.
+ * Uses chunked Firestore transactions with per-attempt/chunk receipts so
+ * concurrent updates never lose counts and retries never double-count.
  */
 function isUnansweredAnswer(answer: ContentQualityAnswerInput): boolean {
   return answer.status === "UNANSWERED" || answer.unanswered === true;
@@ -74,10 +76,17 @@ function isCorrectAnswer(answer: ContentQualityAnswerInput): boolean {
   return answer.correct;
 }
 
+function normalizeAttemptKey(attemptId: string | number | undefined): string | null {
+  if (attemptId == null) return null;
+  const cleaned = String(attemptId).trim().replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
 export async function recordContentQualityAttempt(input: ContentQualityAttemptInput): Promise<void> {
   const answers = uniqueAnswers(input.answers);
   if (answers.length === 0) return;
 
+  const attemptKey = normalizeAttemptKey(input.attemptId);
   const summaryRef = adminDb.collection(SUMMARY_REF[0]).doc(SUMMARY_REF[1]);
   const qualityRefs = answers.map((answer) =>
     adminDb.collection("contentQuestionQuality").doc(questionQualityId(input.testId, answer.questionId)),
@@ -88,90 +97,123 @@ export async function recordContentQualityAttempt(input: ContentQualityAttemptIn
   const wrongInAttempt = answeredOnly.length - correctInAttempt;
   const secondsPerQuestion = answeredOnly.length > 0 ? Math.max(0, input.elapsedMillis / answeredOnly.length / 1_000) : 0;
 
-  // Fetch existing question stats in one batched getAll call (no transaction locks).
-  const snapshots = await adminDb.getAll(...qualityRefs);
+  const totalChunks = Math.ceil(answers.length / TX_CHUNK_SIZE);
+  for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+    const start = chunkIndex * TX_CHUNK_SIZE;
+    const end = Math.min(start + TX_CHUNK_SIZE, answers.length);
+    const chunkAnswers = answers.slice(start, end);
+    const chunkRefs = qualityRefs.slice(start, end);
+    const receiptRef = attemptKey
+      ? adminDb.collection(RECEIPTS_COLLECTION).doc(`${attemptKey}_c${chunkIndex}`)
+      : null;
 
-  for (let start = 0; start < answers.length; start += BATCH_CHUNK_SIZE) {
-    const batch = adminDb.batch();
-    if (start === 0) {
-      batch.set(
-        summaryRef,
-        {
-          attempts: FieldValue.increment(1),
-          questions: FieldValue.increment(answeredOnly.length),
-          correct: FieldValue.increment(correctInAttempt),
-          wrong: FieldValue.increment(wrongInAttempt),
-          unanswered: FieldValue.increment(unansweredInAttempt),
-          totalElapsedMillis: FieldValue.increment(answeredOnly.length > 0 ? Math.max(0, input.elapsedMillis) : 0),
-          updatedAtMillis: input.submittedAtMillis,
-        },
-        { merge: true },
-      );
-    }
+    await adminDb.runTransaction(async (tx) => {
+      if (receiptRef) {
+        const existingReceipt = await tx.get(receiptRef);
+        if (existingReceipt.exists) return;
+      }
 
-    const end = Math.min(start + BATCH_CHUNK_SIZE, answers.length);
-    for (let index = start; index < end; index++) {
-      const answer = answers[index];
-      const existing = recordValue(snapshots[index]?.data());
-      const prevAttempts = numberValue(existing.attempts) ?? 0;
-      const prevCorrect = numberValue(existing.correct) ?? 0;
-      const prevWrong = numberValue(existing.wrong) ?? 0;
-      const prevUnanswered = numberValue(existing.unanswered) ?? 0;
-      const reports = numberValue(existing.reports) ?? 0;
+      const snapshots = await Promise.all(chunkRefs.map((ref) => tx.get(ref)));
 
-      if (isUnansweredAnswer(answer)) {
-        // Track blanks separately without polluting attempts, wrong counts, accuracy, riskScore, or weakTag.
-        batch.set(
-          qualityRefs[index],
+      if (chunkIndex === 0) {
+        tx.set(
+          summaryRef,
+          {
+            attempts: FieldValue.increment(1),
+            questions: FieldValue.increment(answeredOnly.length),
+            correct: FieldValue.increment(correctInAttempt),
+            wrong: FieldValue.increment(wrongInAttempt),
+            unanswered: FieldValue.increment(unansweredInAttempt),
+            totalElapsedMillis: FieldValue.increment(answeredOnly.length > 0 ? Math.max(0, input.elapsedMillis) : 0),
+            updatedAtMillis: input.submittedAtMillis,
+          },
+          { merge: true },
+        );
+      }
+
+      for (let i = 0; i < chunkAnswers.length; i++) {
+        const answer = chunkAnswers[i];
+        const snap = snapshots[i];
+        const existing = recordValue(snap?.data());
+        const prevAttempts = numberValue(existing.attempts) ?? 0;
+        const prevCorrect = numberValue(existing.correct) ?? 0;
+        const prevWrong = numberValue(existing.wrong) ?? 0;
+        const prevUnanswered = numberValue(existing.unanswered) ?? 0;
+        const reports = numberValue(existing.reports) ?? 0;
+
+        if (isUnansweredAnswer(answer)) {
+          // Track blanks separately without overwriting prior attempts, accuracy, weakTag, or riskScore.
+          if (snap?.exists) {
+            tx.set(
+              chunkRefs[i],
+              {
+                unanswered: prevUnanswered + 1,
+                lastAttemptAtMillis: input.submittedAtMillis,
+                updatedAtMillis: input.submittedAtMillis,
+              },
+              { merge: true },
+            );
+          } else {
+            tx.set(
+              chunkRefs[i],
+              {
+                testId: input.testId,
+                questionId: answer.questionId,
+                part: answer.part,
+                attempts: 0,
+                correct: 0,
+                wrong: 0,
+                unanswered: 1,
+                reports: 0,
+                accuracy: 0,
+                averageSeconds: 0,
+                riskScore: 0,
+                lastAttemptAtMillis: input.submittedAtMillis,
+                updatedAtMillis: input.submittedAtMillis,
+              },
+              { merge: true },
+            );
+          }
+          continue;
+        }
+
+        const attempts = prevAttempts + 1;
+        const answeredCorrect = isCorrectAnswer(answer);
+        const correct = prevCorrect + (answeredCorrect ? 1 : 0);
+        const wrong = prevWrong + (answeredCorrect ? 0 : 1);
+        tx.set(
+          chunkRefs[i],
           {
             testId: input.testId,
             questionId: answer.questionId,
             part: answer.part,
-            ...(stringValue(existing.weakTag) ? { weakTag: stringValue(existing.weakTag) } : {}),
-            attempts: prevAttempts,
-            correct: prevCorrect,
-            wrong: prevWrong,
-            unanswered: prevUnanswered + 1,
+            weakTag: answer.weakTag || stringValue(existing.weakTag) || `part-${answer.part}-general`,
+            attempts,
+            correct,
+            wrong,
+            unanswered: prevUnanswered,
             reports,
-            accuracy: prevAttempts > 0 ? percent(prevCorrect, prevAttempts) : 0,
-            averageSeconds: numberValue(existing.averageSeconds) ?? 0,
-            riskScore: qualityRiskScore(prevWrong, prevAttempts, reports),
+            accuracy: percent(correct, attempts),
+            averageSeconds: round2(
+              ((numberValue(existing.averageSeconds) ?? 0) * prevAttempts + secondsPerQuestion) / attempts,
+            ),
+            riskScore: qualityRiskScore(wrong, attempts, reports),
             lastAttemptAtMillis: input.submittedAtMillis,
             updatedAtMillis: input.submittedAtMillis,
           },
           { merge: true },
         );
-        continue;
       }
 
-      const attempts = prevAttempts + 1;
-      const answeredCorrect = isCorrectAnswer(answer);
-      const correct = prevCorrect + (answeredCorrect ? 1 : 0);
-      const wrong = prevWrong + (answeredCorrect ? 0 : 1);
-      batch.set(
-        qualityRefs[index],
-        {
+      if (receiptRef) {
+        tx.set(receiptRef, {
+          attemptId: attemptKey,
+          chunkIndex,
           testId: input.testId,
-          questionId: answer.questionId,
-          part: answer.part,
-          weakTag: answer.weakTag || stringValue(existing.weakTag) || `part-${answer.part}-general`,
-          attempts,
-          correct,
-          wrong,
-          unanswered: prevUnanswered,
-          reports,
-          accuracy: percent(correct, attempts),
-          averageSeconds: round2(
-            ((numberValue(existing.averageSeconds) ?? 0) * (attempts - 1) + secondsPerQuestion) / attempts,
-          ),
-          riskScore: qualityRiskScore(wrong, attempts, reports),
-          lastAttemptAtMillis: input.submittedAtMillis,
-          updatedAtMillis: input.submittedAtMillis,
-        },
-        { merge: true },
-      );
-    }
-    await batch.commit();
+          recordedAtMillis: input.submittedAtMillis,
+        });
+      }
+    });
   }
 }
 

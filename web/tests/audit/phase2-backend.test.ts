@@ -52,6 +52,30 @@ vi.mock("@/lib/firestore/db", () => ({
         },
       };
     },
+    runTransaction: async <T,>(
+      fn: (tx: {
+        get: (ref: { path: string }) => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+        set: (ref: { path: string }, data: Record<string, unknown>) => void;
+      }) => Promise<T>,
+    ): Promise<T> => {
+      const ops: Array<{ path: string; data: Record<string, unknown> }> = [];
+      const tx = {
+        get: async (ref: { path: string }) => ({
+          exists: firestoreMocks.docs.has(ref.path),
+          data: () => firestoreMocks.docs.get(ref.path),
+        }),
+        set: (ref: { path: string }, data: Record<string, unknown>) => {
+          ops.push({ path: ref.path, data });
+        },
+      };
+      const result = await fn(tx);
+      firestoreMocks.batches.push(ops);
+      for (const op of ops) {
+        const current = firestoreMocks.docs.get(op.path) ?? {};
+        firestoreMocks.docs.set(op.path, firestoreMocks.applyIncrement(current, op.data));
+      }
+      return result;
+    },
   },
 }));
 

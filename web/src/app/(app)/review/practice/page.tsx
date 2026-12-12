@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getReadIdentity } from "@/lib/auth/session";
 import { getMistakeSession } from "@/lib/services/mistake-review";
-import { parsePracticePartParam } from "@/lib/practice-part-param";
+import { parsePracticePartParam, parseReviewMode, parseSafeReviewIndex } from "@/lib/practice-part-param";
 import ReadPracticeClient from "../../read/practice/ReadPracticeClient";
 import ListenPracticeClient from "../../listen/practice/ListenPracticeClient";
 
@@ -18,6 +18,8 @@ export default async function MistakePracticePage({ searchParams }: { searchPara
   const reviewRun = /^[a-zA-Z0-9-]{1,64}$/.test(params.run ?? "") ? params.run! : "review";
   const assistParam = Number(params.assist);
   const assist = Number.isInteger(assistParam) && [0, 30, 50, 70, 100].includes(assistParam) ? assistParam : 30;
-  const props = { session, partId: `part${part}`, partNum: part, level, mode: params.mode === "bilingual" ? "bilingual" : "normal", userLoggedIn: true, userUid: user.uid, initialIndex: Math.max(0, Math.min(session.items.length - 1, Number(params.q) || 0)), reviewRun };
+  const mode = parseReviewMode(params.mode, skill);
+  const initialIndex = parseSafeReviewIndex(params.q, session.items.length);
+  const props = { session, partId: `part${part}`, partNum: part, level, mode, userLoggedIn: true, userUid: user.uid, initialIndex, reviewRun };
   return <><div className="px-4 py-2 text-sm text-ink2"><Link href="/vocab/review">← Ôn hôm nay</Link> · Làm lại câu sai; xem giải thích sau khi trả lời.</div>{skill === "reading" ? <ReadPracticeClient {...props} /> : <ListenPracticeClient {...props} assist={assist} />}</>;
 }

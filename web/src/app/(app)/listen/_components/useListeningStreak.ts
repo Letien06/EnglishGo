@@ -8,6 +8,7 @@ type Streak = Pick<StudyStreakSnapshot, "streakDays" | "studiedToday" | "authent
 
 export default function useListeningStreak(authenticated: boolean) {
   const [result, setResult] = useState<{ uid: string; data: Streak } | null>(null);
+  const [currentUid, setCurrentUid] = useState<string | null>(null);
   useEffect(() => {
     let controller: AbortController | undefined;
     let disposed = false;
@@ -15,6 +16,7 @@ export default function useListeningStreak(authenticated: boolean) {
       if (disposed) return;
       controller?.abort();
       const uid = authenticated ? activeLearnerId() : null;
+      setCurrentUid(uid);
       if (!uid) return;
       const cached = readStudyStreakCache(uid);
       if (cached) {
@@ -48,5 +50,5 @@ export default function useListeningStreak(authenticated: boolean) {
       window.removeEventListener(STUDY_STREAK_UPDATED_EVENT, onStreak);
     };
   }, [authenticated]);
-  return authenticated && result?.uid === activeLearnerId() ? result.data : null;
+  return authenticated && currentUid && result?.uid === currentUid ? result.data : null;
 }

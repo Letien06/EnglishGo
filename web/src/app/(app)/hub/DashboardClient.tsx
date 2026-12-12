@@ -11,6 +11,7 @@ import StudyRoadmap from "./StudyRoadmap";
 import styles from "./dashboard.module.css";
 import CompanionEncouragement from "./CompanionEncouragement";
 import { readStudyStreakCache, STUDY_STREAK_UPDATED_EVENT } from "@/lib/client-study-streak-cache";
+import { useServerClock } from "@/lib/use-server-clock";
 
 const skills: Record<GoalKey, { label: string; unit: string; href: string; max: number; color: string }> = {
   reading: { label: "Đọc", unit: "câu", href: "/read", max: 200, color: "var(--jade2)" },
@@ -160,11 +161,11 @@ export default function DashboardClient({ initial, uid }: { initial: DashboardVi
   const periodLabel = periods.find(([key]) => key === period)![1];
   const metricModal = cards.find(card => card.key === modal);
 
+  const hasTimedDraft = Boolean(initial.resumeDraft?.expiresAtMillis);
+  const liveNowMillis = useServerClock(initial.serverNowMillis, hasTimedDraft, 1000);
   const activeResumeDraft =
     initial.resumeDraft &&
-    (initial.resumeDraft.expiresAtMillis == null ||
-      initial.serverNowMillis == null ||
-      initial.serverNowMillis < initial.resumeDraft.expiresAtMillis)
+    (initial.resumeDraft.expiresAtMillis == null || liveNowMillis < initial.resumeDraft.expiresAtMillis)
       ? initial.resumeDraft
       : null;
 

@@ -206,15 +206,16 @@ export default function ReadPracticeClient({
     }
     if (target.reload) {
       const url = new URL(window.location.href);
+      const isReviewRoute = url.pathname.startsWith("/review/practice");
       url.searchParams.set("part", formatPracticePartParam(partNum, url.pathname));
-      if (url.pathname.startsWith("/review/practice")) {
+      if (isReviewRoute) {
         url.searchParams.set("skill", "reading");
         if (reviewRun) url.searchParams.set("run", reviewRun);
       }
       if (session.testId) {
         url.searchParams.set("testId", session.testId);
-        url.searchParams.delete("level");
-      } else {
+        if (!isReviewRoute) url.searchParams.delete("level");
+      } else if (!isReviewRoute || !url.searchParams.has("testId")) {
         url.searchParams.set("level", String(level));
       }
       url.searchParams.set("mode", activeMode);

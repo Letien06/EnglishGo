@@ -1,4 +1,5 @@
 export type PracticePartSkill = "listening" | "reading";
+export type PracticeReviewMode = "normal" | "bilingual" | "fill" | "flip";
 
 /**
  * Parses both canonical numeric ("6") and legacy prefixed ("part6") query values
@@ -24,4 +25,20 @@ export function parsePracticePartParam(
 export function formatPracticePartParam(partNum: number, pathname: string): string {
   if (pathname.startsWith("/review/practice")) return String(partNum);
   return `part${partNum}`;
+}
+
+export function parseReviewMode(
+  raw: string | undefined | null,
+  skill: PracticePartSkill,
+): PracticeReviewMode {
+  if (raw === "bilingual") return "bilingual";
+  if (skill === "listening" && (raw === "fill" || raw === "flip")) return raw;
+  return "normal";
+}
+
+export function parseSafeReviewIndex(raw: string | undefined | null, totalItems: number): number {
+  if (totalItems <= 0 || !raw) return 0;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return 0;
+  return Math.min(totalItems - 1, Math.trunc(parsed));
 }

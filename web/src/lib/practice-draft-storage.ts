@@ -2,6 +2,39 @@ export function practiceDraftKey(uid: string, sessionKey: string) {
   return `practice:${encodeURIComponent(uid)}:${sessionKey}`;
 }
 
+export function clearLocalPracticeDraft(uid: string, sessionKey: string, startedAtMillis?: number) {
+  if (typeof window === "undefined") return;
+  try {
+    const key = practiceDraftKey(uid, sessionKey);
+    if (startedAtMillis == null) {
+      window.localStorage.removeItem(key);
+    } else {
+      const raw = window.localStorage.getItem(key);
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as { startedAtMillis?: unknown };
+          if (parsed.startedAtMillis === startedAtMillis || parsed.startedAtMillis == null) {
+            window.localStorage.removeItem(key);
+          }
+        } catch {
+          window.localStorage.removeItem(key);
+        }
+      }
+    }
+    const pendingPrefix = startedAtMillis != null
+      ? `practice-pending:${encodeURIComponent(uid)}:${sessionKey}:${startedAtMillis}:`
+      : `practice-pending:${encodeURIComponent(uid)}:${sessionKey}:`;
+    const toRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith(pendingPrefix)) toRemove.push(k);
+    }
+    for (const k of toRemove) window.localStorage.removeItem(k);
+  } catch {
+    // Ignore storage cleanup errors in restricted browsing modes.
+  }
+}
+
 export function readPracticeDraft(uid: string, sessionKey: string, serverPayload: string, startedAtMillis: number): string {
   let candidate = serverPayload || "{}";
   const parse = (raw: string) => { try { return JSON.parse(raw); } catch { return null; } };

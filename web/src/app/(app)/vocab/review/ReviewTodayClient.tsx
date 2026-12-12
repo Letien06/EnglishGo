@@ -111,7 +111,26 @@ export default function ReviewTodayClient({
       {loadError && !words.length ? (
         <section className="rounded-2xl border border-danger-line bg-danger-soft p-6 text-center" role="alert">
           <p className="font-bold text-danger-ink">Chưa tải được danh sách từ đến hạn lúc này.</p>
-          <p className="mt-1 text-sm text-danger-ink/90">Dữ liệu học của bạn vẫn an toàn. Vui lòng tải lại trang để thử lại.</p>
+          <p className="mt-1 text-sm text-danger-ink/90">Dữ liệu học của bạn vẫn an toàn. Vui lòng thử lại.</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-4 inline-flex rounded-xl bg-primary px-4 py-2 text-sm font-extrabold text-gold-ink"
+          >
+            Thử lại
+          </button>
+        </section>
+      ) : !words.length && accountTotalDue === null ? (
+        <section className="rounded-2xl border border-line bg-surface p-6 text-center" role="status">
+          <p className="font-bold text-ink">Tổng số từ đang được cập nhật.</p>
+          <p className="mt-1 text-sm text-muted">Hệ thống chưa xác minh xong toàn bộ danh sách từ đến hạn. Vui lòng thử tải lại.</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-4 inline-flex rounded-xl bg-primary px-4 py-2 text-sm font-extrabold text-gold-ink"
+          >
+            Thử lại
+          </button>
         </section>
       ) : !words.length ? (
         <section className="rounded-2xl border border-line bg-surface p-6 text-center">

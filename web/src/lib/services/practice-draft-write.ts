@@ -6,10 +6,11 @@ import { ApiError } from "../api/response";
 export type PracticeDraftMutation = { requestId: string; revision: number; runStartedAtMillis: number };
 
 /** Atomically fence old sessions and late retries before touching learner data. */
-export async function writeOrderedPracticeDraft<T extends { startedAtMillis: number; payload: string; updatedAtMillis: number; currentQuestionIndex: number }>(
+export async function writeOrderedPracticeDraft<T extends { startedAtMillis: number; payload: string; updatedAtMillis: number; currentQuestionIndex: number; durationMinutes?: number }>(
   ref: DocumentReference,
   mutation: PracticeDraftMutation | undefined,
   makeDraft: (startedAtMillis: number) => T,
+  maxDurationMinutes?: number,
 ): Promise<T> {
   return adminDb.runTransaction(async tx => {
     const snapshot = await tx.get(ref);
@@ -17,7 +18,12 @@ export async function writeOrderedPracticeDraft<T extends { startedAtMillis: num
     if (mutation && (!snapshot.exists || previous?.startedAtMillis !== mutation.runStartedAtMillis)) {
       throw new ApiError("Phiên làm bài đã thay đổi hoặc đã nộp. Mở lại bài để tiếp tục.", 409);
     }
-    const data = makeDraft(Number(previous?.startedAtMillis) || Date.now());
+    const effectiveStart = Number(previous?.startedAtMillis) || Date.now();
+    const durationMin = maxDurationMinutes ?? (typeof previous?.durationMinutes === "number" ? previous.durationMinutes : undefined);
+    if (snapshot.exists && durationMin && durationMin > 0 && Date.now() >= effectiveStart + durationMin * 60_000) {
+      throw new ApiError("Phiên làm bài đã hết thời gian, không thể lưu thay đổi mới.", 409);
+    }
+    const data = makeDraft(effectiveStart);
     if (mutation) {
       const fingerprint = createHash("sha256").update(JSON.stringify([data.payload, data.currentQuestionIndex, mutation.revision])).digest("hex");
       if (previous?.lastRequestId === mutation.requestId) {

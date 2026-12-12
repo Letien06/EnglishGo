@@ -17,7 +17,6 @@ export default async function PracticeSessionPage({ params, searchParams }: Prop
     mode: typeof sp.mode === "string" ? sp.mode : null,
     parts: typeof sp.parts === "string" ? sp.parts : null,
     durationMinutes: typeof sp.time === "string" ? sp.time : null,
-    resetDraft: typeof sp.reset === "string" ? sp.reset : null,
   });
 
   return <PracticeSessionClient key={`${user.uid}:${session.config.sessionKey}:${session.startedAtMillis}`} session={session} userUid={user.uid} />;

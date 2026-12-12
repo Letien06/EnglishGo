@@ -9,7 +9,7 @@ import { readServerCache } from "@/lib/server-cache";
 import { dashboardCacheTag, invalidateLearnerActivityCaches } from "./learner-cache";
 import { getDueVocabCountResult } from "./vocab";
 import { formatPracticeLabel } from "@/lib/practice-label";
-import { getPracticeDraftStatus, practiceDraftExpiresAt } from "@/lib/practice-draft-status";
+import { practiceDraftExpiresAt } from "@/lib/practice-draft-status";
 import { dashboardDateKey, dashboardRange, defaultDashboardPreferences, isDashboardDate, type DashboardMetrics, type DashboardPeriod, type DashboardPreferences, type DashboardStats, type DashboardView, type GoalKey } from "@/lib/dashboard-model";
 
 const score = z.number().int().min(0).max(990).multipleOf(5);
@@ -71,9 +71,10 @@ export function aggregateDashboardMetrics(rows: Record<string, unknown>[]): Dash
   return total;
 }
 
-async function latestResumeDraft(userRef: FirebaseFirestore.DocumentReference, now = Date.now()): Promise<DashboardView["resumeDraft"]> {
+async function listResumeDraftCandidates(userRef: FirebaseFirestore.DocumentReference): Promise<NonNullable<DashboardView["resumeDraft"]>[]> {
   try {
     const snap = await userRef.collection("practiceDrafts").orderBy("updatedAtMillis", "desc").limit(10).get();
+    const candidates: NonNullable<DashboardView["resumeDraft"]>[] = [];
     for (const doc of snap?.docs ?? []) {
       const data = doc.data() ?? {};
       const testId = number(data.testId);
@@ -81,8 +82,7 @@ async function latestResumeDraft(userRef: FirebaseFirestore.DocumentReference, n
       const mode = typeof data.mode === "string" && data.mode ? data.mode : "exam";
       const duration = number(data.durationMinutes) ?? 120;
       const startedAtMillis = number(data.startedAtMillis);
-      // Do not promote already-expired drafts as an active resume CTA on /hub.
-      if (startedAtMillis != null && getPracticeDraftStatus(startedAtMillis, duration, now) === "EXPIRED") continue;
+      if (startedAtMillis == null) continue;
       const parts = Array.isArray(data.parts)
         ? data.parts.filter((part): part is number => typeof part === "number" && Number.isInteger(part) && part >= 1 && part <= 7)
         : [];
@@ -98,29 +98,28 @@ async function latestResumeDraft(userRef: FirebaseFirestore.DocumentReference, n
       const params = new URLSearchParams({ mode, parts: parts.join(","), time: String(duration) });
       const rawTitle = typeof data.title === "string" && data.title.trim() ? formatPracticeLabel(data.title.trim()) : `Đề thi #${testId}`;
       const scope = mode === "part" && parts.length > 0 ? `Part ${parts.join(", ")}` : "Full Test";
-      return {
+      candidates.push({
         title: `${rawTitle} · ${scope}`,
         href: `/practice/session/${testId}?${params.toString()}`,
         answeredCount,
-        ...(startedAtMillis != null ? { expiresAtMillis: practiceDraftExpiresAt(startedAtMillis, duration) } : {}),
-      };
+        expiresAtMillis: practiceDraftExpiresAt(startedAtMillis, duration),
+      });
     }
-    return null;
+    return candidates;
   } catch {
-    return null;
+    return [];
   }
 }
 
 export async function getDashboardView(uid: string, greetingName?: string): Promise<DashboardView> {
   if (!uid?.trim()) throw Unauthorized("Authentication required");
   const todayDateKey = dashboardDateKey();
-  return readServerCache(async () => {
-    const serverNowMillis = Date.now();
+  const cached = await readServerCache(async () => {
     const userRef = adminDb.collection("users").doc(uid);
-    const [profileSnapshot, todaySnapshot, resumeDraft, dueCountResult] = await Promise.all([
+    const [profileSnapshot, todaySnapshot, resumeCandidates, dueCountResult] = await Promise.all([
       userRef.get(),
       userRef.collection("dailySummaries").doc(todayDateKey).get(),
-      latestResumeDraft(userRef, serverNowMillis),
+      listResumeDraftCandidates(userRef),
       getDueVocabCountResult(uid),
     ]);
     const profile = profileSnapshot.data() ?? {};
@@ -136,7 +135,6 @@ export async function getDashboardView(uid: string, greetingName?: string): Prom
     return {
       greetingName: greetingName || (typeof profile.displayName === "string" ? profile.displayName : "Bạn"),
       todayDateKey,
-      serverNowMillis,
       preferences: preferencesFromProfile(profile),
       today,
       stats: today,
@@ -144,9 +142,22 @@ export async function getDashboardView(uid: string, greetingName?: string): Prom
       longestStreakDays: number(profile.studyLongestStreakDays),
       totalXp: number(profile.totalStudyXp) ?? 0,
       ...(dueVocabWords !== null ? { dueVocabWords } : {}),
-      ...(resumeDraft ? { resumeDraft } : {}),
+      resumeCandidates,
     };
   }, ["dashboard-view", uid, todayDateKey, greetingName ?? ""], { revalidate: 60, tags: [dashboardCacheTag(uid)] });
+
+  // Evaluate draft expiry outside the 60s cache using a fresh server timestamp so
+  // expired drafts are immediately dropped without waiting for cache revalidation.
+  const freshServerNowMillis = Date.now();
+  const { resumeCandidates, ...baseView } = cached;
+  const activeDraft = (resumeCandidates ?? []).find(
+    (candidate) => candidate.expiresAtMillis != null && freshServerNowMillis < candidate.expiresAtMillis,
+  );
+  return {
+    ...baseView,
+    serverNowMillis: freshServerNowMillis,
+    ...(activeDraft ? { resumeDraft: activeDraft } : {}),
+  };
 }
 
 export async function getDashboardStats(uid: string, period: DashboardPeriod, start?: string, end?: string): Promise<DashboardStats> {

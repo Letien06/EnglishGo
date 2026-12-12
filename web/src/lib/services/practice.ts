@@ -296,9 +296,7 @@ export async function getPracticeSession(
   if (content.questions.length === 0) {
     throw BadRequest("Selected test parts have no questions");
   }
-  if (input?.resetDraft === true || input?.resetDraft === "1") {
-    await practiceDraftRef(uid, config.sessionKey).delete();
-  }
+  // GET must remain strictly idempotent: never delete or reset drafts on GET/prefetch/F5.
   const draft = await getOrCreateDraft(uid, testId, config);
   const serverNowMillis = Date.now();
   return {
@@ -311,6 +309,57 @@ export async function getPracticeSession(
     serverNowMillis,
     expiresAtMillis: draft.startedAtMillis + config.durationMinutes * 60_000,
   };
+}
+
+export async function restartDraft(
+  uid: string,
+  testId: number,
+  input: PracticeSessionInput & { requestId: string; expectedStartedAtMillis?: number | null },
+): Promise<{ testId: number; sessionKey: string; startedAtMillis: number; expiresAtMillis: number }> {
+  const config = normalizeSessionConfig(input, testId);
+  await enforceDailyActionLimit(uid, "practice-restart", 120);
+  const ref = practiceDraftRef(uid, config.sessionKey);
+  const result = await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const existing = snap.exists ? snap.data() ?? {} : null;
+    if (existing && existing.restartRequestId === input.requestId) {
+      const startedAtMillis = numberValue(existing.startedAtMillis) ?? Date.now();
+      return {
+        testId,
+        sessionKey: config.sessionKey,
+        startedAtMillis,
+        expiresAtMillis: startedAtMillis + config.durationMinutes * 60_000,
+      };
+    }
+    if (
+      input.expectedStartedAtMillis != null &&
+      existing &&
+      numberValue(existing.startedAtMillis) !== input.expectedStartedAtMillis
+    ) {
+      throw new ApiError("Phiên làm bài đã được tạo lại ở tab khác. Vui lòng tải lại trang.", 409);
+    }
+    const now = Date.now();
+    tx.set(ref, {
+      source: "DAUTOEIC",
+      testId,
+      mode: config.mode,
+      parts: config.parts,
+      durationMinutes: config.durationMinutes,
+      sessionKey: config.sessionKey,
+      payload: "{}",
+      startedAtMillis: now,
+      updatedAtMillis: now,
+      currentQuestionIndex: 0,
+      restartRequestId: input.requestId,
+    });
+    return {
+      testId,
+      sessionKey: config.sessionKey,
+      startedAtMillis: now,
+      expiresAtMillis: now + config.durationMinutes * 60_000,
+    };
+  });
+  return result;
 }
 
 export async function saveDraft(
@@ -345,7 +394,7 @@ export async function saveDraft(
       updatedAtMillis,
       currentQuestionIndex: safeCurrentQuestionIndex,
     };
-  });
+  }, config.durationMinutes);
   return {
     testId,
     config,
@@ -564,6 +613,7 @@ export async function submit(
       )
       .catch(() => undefined),
     recordContentQualityAttempt({
+      attemptId: `${user.uid}_${attemptId}`,
       testId,
       submittedAtMillis,
       elapsedMillis,

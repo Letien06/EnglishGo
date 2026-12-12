@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import type { PracticeTestCard } from "@/lib/services/practice";
 import useDialogFocus from "@/components/useDialogFocus";
 import { formatPracticeLabel } from "@/lib/practice-label";
-import { practiceDraftKey } from "@/lib/practice-draft-storage";
+import { clearLocalPracticeDraft, practiceDraftKey } from "@/lib/practice-draft-storage";
 import {
   formatRemainingShort,
   getPracticeDraftStatus,
@@ -14,6 +14,7 @@ import {
   remainingPracticeMillis,
   type PracticeDraftStatus,
 } from "@/lib/practice-draft-status";
+import { useServerClock } from "@/lib/use-server-clock";
 
 const PARTS = [
   { part: 1, label: "Part 1", group: "LISTENING", questions: 6, minutes: 4 },
@@ -94,15 +95,20 @@ export default function PracticeTestLauncher({
   const [selectedParts, setSelectedParts] = useState<number[]>(ALL_PARTS);
   const [durationMinutes, setDurationMinutes] = useState(FULL_TEST_MINUTES);
   const [startingLabel, setStartingLabel] = useState("");
+  const [actionError, setActionError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [localDrafts, setLocalDrafts] = useState<PracticeDraftSummary[]>([]);
-  const [referenceNowMillis] = useState(() => serverNowMillis ?? Date.now());
+  const restartingRef = useRef(false);
   const lastWarmupKey = useRef("");
   const modalRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    if (!userUid || typeof window === "undefined") return;
+    if (!userUid || typeof window === "undefined") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setLocalDrafts([]);
+      return;
+    }
     try {
       const userPrefix = practiceDraftKey(userUid, "");
       const found: PracticeDraftSummary[] = [];
@@ -114,21 +120,22 @@ export default function PracticeTestLauncher({
         const parsedKey = parsePracticeSessionKey(sessionKey);
         if (!parsedKey) continue;
         let answeredCount = 0;
-        let startedAtMillis = 0;
+        let startedAtMillis: number | null = null;
         let updatedAtMillis = 0;
         try {
           const raw = window.localStorage.getItem(key);
           const payload = raw ? (JSON.parse(raw) as { ownerUid?: unknown; answers?: Record<string, { selectedOptionId?: unknown; textResponse?: unknown }>; startedAtMillis?: unknown; updatedAtMillis?: unknown }) : null;
           if (!payload || payload.ownerUid !== userUid) continue;
           answeredCount = Object.values(payload.answers ?? {}).filter((entry) => entry?.selectedOptionId != null || Boolean(entry?.textResponse)).length;
-          startedAtMillis = typeof payload.startedAtMillis === "number" && Number.isFinite(payload.startedAtMillis) ? payload.startedAtMillis : 0;
-          updatedAtMillis = typeof payload.updatedAtMillis === "number" && Number.isFinite(payload.updatedAtMillis) ? payload.updatedAtMillis : startedAtMillis;
+          startedAtMillis = typeof payload.startedAtMillis === "number" && Number.isFinite(payload.startedAtMillis) && payload.startedAtMillis > 0 ? payload.startedAtMillis : null;
+          updatedAtMillis = typeof payload.updatedAtMillis === "number" && Number.isFinite(payload.updatedAtMillis) ? payload.updatedAtMillis : (startedAtMillis ?? 0);
         } catch {
           continue;
         }
-        const effectiveStart = startedAtMillis || updatedAtMillis || nowMillis;
-        const expiresAtMillis = practiceDraftExpiresAt(effectiveStart, parsedKey.durationMinutes);
-        const status = getPracticeDraftStatus(effectiveStart, parsedKey.durationMinutes, nowMillis);
+        // Never grant a fresh timer to a local draft missing startedAtMillis.
+        const effectiveStart = startedAtMillis ?? 0;
+        const expiresAtMillis = startedAtMillis != null ? practiceDraftExpiresAt(startedAtMillis, parsedKey.durationMinutes) : 0;
+        const status: PracticeDraftStatus = startedAtMillis != null ? getPracticeDraftStatus(startedAtMillis, parsedKey.durationMinutes, nowMillis) : "EXPIRED";
         found.push({
           sessionKey,
           testId: parsedKey.testId,
@@ -143,14 +150,13 @@ export default function PracticeTestLauncher({
           source: "local",
         });
       }
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setLocalDrafts(found);
     } catch {
-      // Ignore storage access errors in private mode.
+      setLocalDrafts([]);
     }
   }, [serverNowMillis, tests, userUid]);
 
-  const draftsByTestId = useMemo(() => {
+  const mergedDraftList = useMemo(() => {
     const bySessionKey = new Map<string, PracticeDraftSummary>();
     for (const server of serverDrafts) {
       bySessionKey.set(server.sessionKey, server);
@@ -170,10 +176,21 @@ export default function PracticeTestLauncher({
         bySessionKey.set(local.sessionKey, local);
       }
     }
+    return [...bySessionKey.values()];
+  }, [localDrafts, serverDrafts]);
+
+  const hasPotentialActiveDraft = mergedDraftList.some((draft) => draft.expiresAtMillis > 0);
+  const referenceNowMillis = useServerClock(serverNowMillis, hasPotentialActiveDraft, 1000);
+
+  const draftsByTestId = useMemo(() => {
     const grouped: Record<number, PracticeDraftSummary[]> = {};
-    for (const draft of bySessionKey.values()) {
+    for (const draft of mergedDraftList) {
+      const liveStatus: PracticeDraftStatus =
+        draft.startedAtMillis > 0 && draft.expiresAtMillis > 0 && referenceNowMillis < draft.expiresAtMillis
+          ? "ACTIVE"
+          : "EXPIRED";
       const list = grouped[draft.testId] ?? [];
-      list.push(draft);
+      list.push({ ...draft, status: liveStatus });
       grouped[draft.testId] = list;
     }
     for (const list of Object.values(grouped)) {
@@ -183,7 +200,7 @@ export default function PracticeTestLauncher({
       });
     }
     return grouped;
-  }, [localDrafts, serverDrafts]);
+  }, [mergedDraftList, referenceNowMillis]);
 
   const filteredTests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -218,22 +235,70 @@ export default function PracticeTestLauncher({
     }
   }
 
-  function launchDraft(test: PracticeTestCard, draft: PracticeDraftSummary, resetDraft = false) {
-    if (startingLabel) return;
-    const nextHref = sessionHref(test.id, draft.mode, draft.parts, draft.durationMinutes);
-    setStartingLabel(resetDraft ? "Đang tạo lại bài thi..." : "Đang mở bài thi...");
-    if (resetDraft) {
-      if (userUid) {
-        try {
-          window.localStorage.removeItem(practiceDraftKey(userUid, draft.sessionKey));
-        } catch {
-          // Server reset still proceeds.
-        }
+  async function restartAndNavigate(
+    testId: number,
+    mode: "exam" | "part",
+    parts: number[],
+    durationMin: number,
+    sessionKey: string,
+    expectedStartedAtMillis?: number | null,
+  ) {
+    if (restartingRef.current || startingLabel) return;
+    restartingRef.current = true;
+    setActionError("");
+    setStartingLabel("Đang tạo lại bài thi...");
+    const requestId =
+      typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (d) =>
+            (Number(d) ^ ((crypto.getRandomValues(new Uint8Array(1))[0] & 15) >> (Number(d) / 4))).toString(16),
+          );
+    try {
+      const response = await fetch(`/api/practice/tests/${testId}/restart`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          expectedUid: userUid ?? undefined,
+          mode,
+          parts,
+          durationMinutes: durationMin,
+          expectedStartedAtMillis: expectedStartedAtMillis ?? undefined,
+          requestId,
+        }),
+      });
+      const result = (await response.json().catch(() => null)) as { success?: boolean; error?: string } | null;
+      if (!response.ok || !result?.success) {
+        setActionError(result?.error || "Không thể tạo lại bài thi lúc này. Vui lòng thử lại.");
+        setStartingLabel("");
+        restartingRef.current = false;
+        return;
       }
-      router.push(`${nextHref}&reset=1`);
+      if (userUid) {
+        clearLocalPracticeDraft(userUid, sessionKey, expectedStartedAtMillis ?? undefined);
+      }
+      router.push(sessionHref(testId, mode, parts, durationMin));
+    } catch {
+      setActionError("Không thể tạo lại bài thi. Vui lòng kiểm tra kết nối và thử lại.");
+      setStartingLabel("");
+      restartingRef.current = false;
+    }
+  }
+
+  function launchDraft(test: PracticeTestCard, draft: PracticeDraftSummary, resetDraft = false) {
+    if (startingLabel || restartingRef.current) return;
+    if (resetDraft) {
+      void restartAndNavigate(
+        test.id,
+        draft.mode,
+        draft.parts,
+        draft.durationMinutes,
+        draft.sessionKey,
+        draft.startedAtMillis,
+      );
       return;
     }
-    router.push(nextHref);
+    setStartingLabel("Đang mở bài thi...");
+    router.push(sessionHref(test.id, draft.mode, draft.parts, draft.durationMinutes));
   }
 
   function closeModal() {
@@ -318,21 +383,30 @@ export default function PracticeTestLauncher({
   }, [currentMode, durationMinutes, selectedParts, selectedPartsKey, selectedTest, startDisabled]);
 
   function start(resetDraft = false) {
-    if (!selectedTest || startDisabled || startingLabel) return;
-    const nextHref = sessionHref(selectedTest.id, currentMode, selectedParts, durationMinutes);
-    setStartingLabel(resetDraft ? "Đang tạo lại bài thi..." : "Đang mở bài thi...");
+    if (!selectedTest || startDisabled || startingLabel || restartingRef.current) return;
     if (resetDraft) {
-      if (currentSessionKey && userUid) {
-        try { window.localStorage.removeItem(practiceDraftKey(userUid, currentSessionKey)); } catch { /* Server reset still proceeds. */ }
-      }
-      router.push(`${nextHref}&reset=1`);
+      const existing = (draftsByTestId[selectedTest.id] ?? []).find((d) => d.sessionKey === currentSessionKey);
+      void restartAndNavigate(
+        selectedTest.id,
+        currentMode,
+        selectedParts,
+        durationMinutes,
+        currentSessionKey,
+        existing?.startedAtMillis ?? null,
+      );
       return;
     }
-    router.push(nextHref);
+    setStartingLabel("Đang mở bài thi...");
+    router.push(sessionHref(selectedTest.id, currentMode, selectedParts, durationMinutes));
   }
 
   return (
     <>
+      {actionError ? (
+        <div role="status" className="rounded-xl border border-danger-line bg-danger-soft px-4 py-3 text-sm font-semibold text-danger-ink">
+          {actionError}
+        </div>
+      ) : null}
       {tests.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface p-3.5">
           <input
