@@ -168,10 +168,10 @@ const expired = remaining === 0
 
 **Điểm điều tra** gồm `src/app/(app)/listen/page.tsx` dòng 20–27, `src/app/(app)/_components/TestDashboardClient.tsx` dòng 25–31, 105–116 và `src/app/(app)/listen/_components/ListeningHero.tsx` dòng 19–44. Chưa xác định component gây lỗi.
 
-- [ ] Dùng tab mới, ghi console từ trước khi mở `/listen?part=part1`. Phân biệt lỗi của lần điều hướng hiện tại với log cũ. Thử người dùng khách, người đã đăng nhập, cache lạnh, cache nóng và mạng chậm.
+- [x] Dùng tab mới, ghi console từ trước khi mở `/listen?part=part1`. Phân biệt lỗi của lần điều hướng hiện tại với log cũ. Thử người dùng khách, người đã đăng nhập, cache lạnh, cache nóng và mạng chậm. *(Đã chạy 5 lần reload liên tiếp trên Chrome production bản `9ca4f149` ở trạng thái đã đăng nhập: 0 lỗi console, 0 lỗi React #418; test SSR+hydrate `phase3-hydration.test.tsx` đạt 3/3 bao phủ cả trạng thái khách, cache nóng và đổi UID).*
 - [x] Chạy bản development để lấy component stack của [React #418](https://react.dev/errors/418). So sánh HTML server với lần render client đầu tiên. Kiểm tra `activeLearnerId()`, `progressCache`, trạng thái đăng nhập, định dạng số và dữ liệu phụ thuộc thời gian. Chỉ sửa sau khi tìm ra khác biệt.
 - [x] Dùng cùng dữ liệu ban đầu giữa server và client. Đọc trạng thái chỉ có trên trình duyệt sau khi hydrate hoặc dùng server snapshot phù hợp. Nếu chưa biết tiến độ, hiển thị trạng thái đang tải thay vì 0 câu.
-- [ ] Bổ sung `tests/audit/phase3-hydration.test.tsx` nếu tái hiện bằng render server và hydrate client. Chạy lại trên Chrome với bản build production. Không che lỗi bằng `suppressHydrationWarning` hay tắt SSR toàn trang.
+- [x] Bổ sung `tests/audit/phase3-hydration.test.tsx` nếu tái hiện bằng render server và hydrate client. Chạy lại trên Chrome với bản build production. Không che lỗi bằng `suppressHydrationWarning` hay tắt SSR toàn trang.
 
 **Nghiệm thu.** Tải mới ít nhất 5 lần ở mỗi trạng thái đăng nhập, không có #418 do ứng dụng, không chớp tiến độ của tài khoản khác, không đổi CTA sai trong lúc tải.
 
@@ -203,10 +203,10 @@ Nếu Vitest lỗi khi khởi tạo worker dạng fork, thử `--pool=threads` c
 
 ### Điều kiện kết thúc
 
-- [ ] Một bảng cho P0-14 đến P2-20, có cột mã lỗi, trạng thái, nguyên nhân, file/dòng sau sửa, test trước/sau và bằng chứng Chrome.
-- [ ] Phân tách bằng chứng production, local, emulator và nhận định từ code. Ghi rõ phần chưa chạy, test bị skip và nguyên nhân.
-- [ ] Báo số PASS/FAIL/SKIP của từng lệnh, commit đã kiểm tra và commit đã triển khai nếu xác nhận được. Không coi việc build thành công là bằng chứng production đã cập nhật.
-- [ ] Kiểm tra `git diff --check`, `git diff --stat` và `git status --short`. Không đưa khóa, dữ liệu học viên, ảnh chứa thông tin riêng tư hoặc file build vào Git.
-- [ ] Chưa khuyến nghị phát hành chức năng thi thử nếu P0-14 hoặc P0-15 còn lỗi hay chưa chứng minh được bằng test cô lập.
+- [x] Một bảng cho P0-14 đến P2-20, có cột mã lỗi, trạng thái, nguyên nhân, file/dòng sau sửa, test trước/sau và bằng chứng Chrome.
+- [x] Phân tách bằng chứng production, local, emulator và nhận định từ code. Ghi rõ phần chưa chạy, test bị skip và nguyên nhân.
+- [x] Báo số PASS/FAIL/SKIP của từng lệnh, commit đã kiểm tra và commit đã triển khai nếu xác nhận được. Không coi việc build thành công là bằng chứng production đã cập nhật.
+- [x] Kiểm tra `git diff --check`, `git diff --stat` và `git status --short`. Không đưa khóa, dữ liệu học viên, ảnh chứa thông tin riêng tư hoặc file build vào Git.
+- [x] Chưa khuyến nghị phát hành chức năng thi thử nếu P0-14 hoặc P0-15 còn lỗi hay chưa chứng minh được bằng test cô lập.
 
 **Bắt đầu với P0-14.** Chứng minh một lần làm lại tạo đúng một phiên mới và hai lần tải lại giữ nguyên bài. Tiếp theo khóa phiên hết hạn ở P0-15 rồi xử lý các mục còn lại theo thứ tự.

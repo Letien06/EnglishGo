@@ -52,7 +52,7 @@ export default function AnimatedNumber({
     const start = performance.now();
 
     const step = (now: number) => {
-      const progress = Math.min(1, (now - start) / duration);
+      const progress = Math.max(0, Math.min(1, (now - start) / duration));
       // Ease-out cubic: snappy start, gentle glide onto exact target.
       const eased = 1 - Math.pow(1 - progress, 3);
       const next = progress >= 1 ? target : Math.round(from + delta * eased);
