@@ -25,12 +25,14 @@ function playWordAudio(word: VocabWordCard) {
   }
 }
 
-export default function ReviewTodayClient({ uid, words }: { uid: string; words: VocabWordCard[] }) {
+export default function ReviewTodayClient({ uid, words, totalDueWords }: { uid: string; words: VocabWordCard[]; totalDueWords?: number }) {
   const queue = useVocabReviewQueue(uid, true);
   const [started, setStarted] = useState(false);
   const [finished, setFinished] = useState(false);
   const [wrongWords, setWrongWords] = useState<VocabWordCard[]>([]);
 
+  const accountTotalDue = Math.max(words.length, totalDueWords ?? words.length);
+  const remainingAfterRound = Math.max(0, accountTotalDue - words.length);
   const relearningCount = words.filter((w) => !w.mastered).length;
   const dueReviewCount = Math.max(0, words.length - relearningCount);
 
@@ -52,7 +54,7 @@ export default function ReviewTodayClient({ uid, words }: { uid: string; words: 
             className="rounded-xl bg-primary px-5 py-3 text-sm font-extrabold text-gold-ink shadow-sm transition-transform active:scale-95"
             onClick={() => setStarted(true)}
           >
-            Bắt đầu ôn {words.length} từ đến hạn →
+            Bắt đầu ôn {words.length} từ{remainingAfterRound > 0 ? ` / ${accountTotalDue} đến hạn` : " đến hạn"} →
           </button>
         )}
       </div>
@@ -63,15 +65,20 @@ export default function ReviewTodayClient({ uid, words }: { uid: string; words: 
       {!started && !finished && (
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Tổng quan từ cần ôn">
           <div className="rounded-2xl border border-line bg-surface p-4">
-            <span className="text-xs font-extrabold uppercase tracking-wider text-muted">Tổng từ đến hạn</span>
-            <p className="mt-1 text-2xl font-black tabular-nums text-ink">{words.length} <span className="text-sm font-semibold text-muted">từ</span></p>
+            <span className="text-xs font-extrabold uppercase tracking-wider text-muted">Tổng từ đến hạn (toàn tài khoản)</span>
+            <p className="mt-1 text-2xl font-black tabular-nums text-ink">{accountTotalDue} <span className="text-sm font-semibold text-muted">từ</span></p>
+            {remainingAfterRound > 0 && (
+              <p className="mt-1 text-xs font-semibold text-primary-ink">
+                {words.length} từ trong lượt này · còn {remainingAfterRound} từ cho lượt sau
+              </p>
+            )}
           </div>
           <div className="rounded-2xl border border-line bg-surface p-4">
-            <span className="text-xs font-extrabold uppercase tracking-wider text-muted">Cần học lại trong ngày</span>
+            <span className="text-xs font-extrabold uppercase tracking-wider text-muted">Cần học lại trong lượt này</span>
             <p className="mt-1 text-2xl font-black tabular-nums text-ink">{relearningCount} <span className="text-sm font-semibold text-muted">từ</span></p>
           </div>
           <div className="rounded-2xl border border-line bg-surface p-4">
-            <span className="text-xs font-extrabold uppercase tracking-wider text-muted">Ôn định kỳ SM-2</span>
+            <span className="text-xs font-extrabold uppercase tracking-wider text-muted">Ôn định kỳ SM-2 (lượt này)</span>
             <p className="mt-1 text-2xl font-black tabular-nums text-ink">{dueReviewCount} <span className="text-sm font-semibold text-muted">từ</span></p>
           </div>
         </section>
@@ -91,7 +98,7 @@ export default function ReviewTodayClient({ uid, words }: { uid: string; words: 
             onClick={() => window.location.assign("/vocab/review")}
             className="inline-flex rounded-xl bg-primary px-4 py-2.5 text-sm font-extrabold text-gold-ink no-underline"
           >
-            Xem lượt ôn tiếp theo →
+            {remainingAfterRound > 0 ? `Ôn tiếp ${remainingAfterRound} từ còn lại →` : "Xem lượt ôn tiếp theo →"}
           </Link>
         </section>
       ) : started ? (

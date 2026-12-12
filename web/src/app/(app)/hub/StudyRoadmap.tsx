@@ -37,7 +37,7 @@ const STAGES: readonly RoadmapStage[] = [
     dailyPace: "20–30 phút/ngày · 15 từ mới + 1 bài Part 1 + 10 câu Ngữ pháp",
     steps: [
       { title: "Học bộ từ vựng TOEIC nền tảng", subtitle: "Ghi nhớ bằng Flashcard lặp lại ngắt quãng SM-2", href: "/vocab", tag: "Từ vựng", icon: "vocab", tone: "gold" },
-      { title: "Nắm chắc Ngữ pháp trọng tâm", subtitle: "12 chủ điểm hay ra nhất trong Part 5", href: "/read/grammar", tag: "Ngữ pháp", icon: "reading", tone: "teal" },
+      { title: "Nắm chắc Ngữ pháp trọng tâm", subtitle: "15 chủ điểm trọng tâm hay ra nhất trong Part 5", href: "/read/grammar", tag: "Ngữ pháp", icon: "reading", tone: "teal" },
       { title: "Luyện Nghe Part 1: Mô tả tranh", subtitle: "Bắt động từ hành động & danh từ vị trí quen thuộc", href: "/listen?part=part1", tag: "Part 1", icon: "listening", tone: "sky" },
     ],
   },

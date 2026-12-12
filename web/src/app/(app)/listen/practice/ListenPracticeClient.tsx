@@ -87,6 +87,7 @@ export default function ListenPracticeClient({
   const { markInteraction, resumeStatus } = usePracticeResume({ skill: "listening", uid: userUid, part: partNum, level, testId: session.testId, items, setAnswers: setAnsweredMap, setIndex: setCurrentIndex, pendingAnswers, currentAnswers: answeredMap, currentIndex, reviewRun });
   const [showNote, setShowNote] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [dismissedCompletion, setDismissedCompletion] = useState(false);
   const [auto, setAuto] = useState(initialAuto);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [favorite, setFavorite] = useState(false);
@@ -106,8 +107,10 @@ export default function ListenPracticeClient({
   );
   const reachedEnd = offset + currentIndex >= total - 1;
   const isMistakeReview = Boolean(reviewRun && reviewRun !== "all");
-  const showCompletion = !reviewRun && reachedEnd && allVisibleQuestionsAnswered;
-  const showMistakeCompletion = isMistakeReview && reachedEnd && allVisibleQuestionsAnswered;
+  const hasPendingSync = progressQueue.pending.length > 0 || progressQueue.isSaving;
+  const syncBlocked = hasPendingSync || Boolean(progressQueue.error);
+  const showCompletion = !reviewRun && reachedEnd && allVisibleQuestionsAnswered && !dismissedCompletion;
+  const showMistakeCompletion = isMistakeReview && reachedEnd && allVisibleQuestionsAnswered && !dismissedCompletion;
   const reviewHref = `/review/practice?skill=listening&part=${partNum}&level=${level}${session.testId ? `&testId=${encodeURIComponent(session.testId)}` : ""}&run=listen-complete`;
   const startTransitionTiming = useStudyPerformance("listening", item.id);
 
@@ -567,14 +570,39 @@ export default function ListenPracticeClient({
 
       {showCompletion && <section className="fixed inset-x-4 bottom-20 z-50 mx-auto max-w-xl rounded-2xl border border-success-line bg-success-soft p-5 text-center shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="listen-complete-title">
         <h2 id="listen-complete-title" className="text-xl font-extrabold text-success-ink">Bạn đã hoàn thành bài {labelForCompletion(partNum)}</h2>
-        <p className="mt-2 text-sm text-success-ink">Tiến độ đã được ghi nhận. Hãy ôn lại câu sai để nhớ lâu hơn.</p>
-        <div className="mt-4 flex flex-wrap justify-center gap-2"><Link href={reviewHref} className="rounded-xl bg-primary px-4 py-2.5 text-sm font-extrabold text-gold-ink no-underline">Ôn câu sai</Link><button type="button" onClick={() => { const url = new URL(window.location.href); url.searchParams.set("q", "0"); url.searchParams.delete("review"); router.push(`${url.pathname}${url.search}`); }} className="rounded-xl border border-success-line bg-surface px-4 py-2.5 text-sm font-extrabold text-success-ink">Ôn lại từ đầu</button><Link href={`/listen?part=${partId}`} className="rounded-xl border border-success-line bg-surface px-4 py-2.5 text-sm font-extrabold text-success-ink no-underline">Về danh sách</Link></div>
+        <p className="mt-2 text-sm text-success-ink">
+          {syncBlocked
+            ? "Bạn đã trả lời hết bài, nhưng có câu đang chờ đồng bộ lên máy chủ. Hãy giữ kết nối hoặc thử lưu lại để xác nhận kết quả."
+            : "Tiến độ đã được ghi nhận. Hãy ôn lại câu sai để nhớ lâu hơn."}
+        </p>
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          {syncBlocked ? (
+            <button type="button" onClick={() => void progressQueue.retry()} className="rounded-xl bg-primary px-4 py-2.5 text-sm font-extrabold text-gold-ink">Thử đồng bộ lại</button>
+          ) : (
+            <Link href={reviewHref} className="rounded-xl bg-primary px-4 py-2.5 text-sm font-extrabold text-gold-ink no-underline">Ôn câu sai</Link>
+          )}
+          <button type="button" onClick={() => setDismissedCompletion(true)} className="rounded-xl border border-success-line bg-surface px-4 py-2.5 text-sm font-extrabold text-success-ink">Xem giải thích</button>
+          <button type="button" onClick={() => { const url = new URL(window.location.href); url.searchParams.set("q", "0"); url.searchParams.delete("review"); router.push(`${url.pathname}${url.search}`); }} className="rounded-xl border border-success-line bg-surface px-4 py-2.5 text-sm font-extrabold text-success-ink">Ôn lại từ đầu</button>
+          <Link href={`/listen?part=${partId}`} className="rounded-xl border border-success-line bg-surface px-4 py-2.5 text-sm font-extrabold text-success-ink no-underline">Về danh sách</Link>
+        </div>
       </section>}
 
       {showMistakeCompletion && <section className="fixed inset-x-4 bottom-20 z-50 mx-auto max-w-xl rounded-2xl border border-success-line bg-success-soft p-5 text-center shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="listen-mistake-complete-title">
         <h2 id="listen-mistake-complete-title" className="text-xl font-extrabold text-success-ink">Hoàn thành phiên ôn câu sai</h2>
-        <p className="mt-2 text-sm text-success-ink">Bạn đã khắc phục được <strong>{fixedMistakeCount}/{sessionQuestions.length}</strong> câu. Các câu làm đúng đã được gỡ khỏi danh sách sai.</p>
-        <div className="mt-4 flex flex-wrap justify-center gap-2"><Link href="/vocab/review" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-extrabold text-gold-ink no-underline">Quay lại Ôn hôm nay</Link><Link href={`/listen?part=${partId}`} className="rounded-xl border border-success-line bg-surface px-4 py-2.5 text-sm font-extrabold text-success-ink no-underline">Về danh sách bài nghe</Link></div>
+        <p className="mt-2 text-sm text-success-ink">
+          {syncBlocked
+            ? <>Bạn đã trả lời đúng <strong>{fixedMistakeCount}/{sessionQuestions.length}</strong> câu trên màn hình. Kết quả đang chờ đồng bộ lên máy chủ trước khi cập nhật danh sách câu sai.</>
+            : <>Bạn đã khắc phục được <strong>{fixedMistakeCount}/{sessionQuestions.length}</strong> câu. Các câu làm đúng đã được gỡ khỏi danh sách sai.</>}
+        </p>
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          {syncBlocked ? (
+            <button type="button" onClick={() => void progressQueue.retry()} className="rounded-xl bg-primary px-4 py-2.5 text-sm font-extrabold text-gold-ink">Thử đồng bộ lại</button>
+          ) : (
+            <Link href="/vocab/review" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-extrabold text-gold-ink no-underline">Quay lại Ôn hôm nay</Link>
+          )}
+          <button type="button" onClick={() => setDismissedCompletion(true)} className="rounded-xl border border-success-line bg-surface px-4 py-2.5 text-sm font-extrabold text-success-ink">Xem giải thích</button>
+          <Link href={`/listen?part=${partId}`} className="rounded-xl border border-success-line bg-surface px-4 py-2.5 text-sm font-extrabold text-success-ink no-underline">Về danh sách bài nghe</Link>
+        </div>
       </section>}
 
       {showShortcuts && (

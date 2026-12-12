@@ -277,15 +277,20 @@ export default function PracticeSessionClient({ session, userUid }: { session: P
   });
 
   useEffect(() => {
-    // Compute remaining time from an absolute wall-clock deadline so browser
-    // background-tab timer throttling cannot cause the exam clock to drift.
-    const deadlineMs = session.expiresAtMillis > 0
-      ? session.expiresAtMillis
-      : Date.now() + initialRemainingSeconds(session) * 1000;
+    // Anchor remaining time to the server-issued duration and measure elapsed
+    // time monotonically so client wall-clock skew cannot auto-submit early.
+    const initialMs = Math.max(
+      0,
+      session.expiresAtMillis > 0
+        ? session.expiresAtMillis - session.serverNowMillis
+        : initialRemainingSeconds(session) * 1000,
+    );
+    const startedPerfMs = performance.now();
     let timedOut = false;
 
     const syncClock = () => {
-      const next = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000));
+      const elapsedMs = Math.max(0, performance.now() - startedPerfMs);
+      const next = Math.max(0, Math.ceil((initialMs - elapsedMs) / 1000));
       setRemaining(next);
       if (next <= 0 && !timedOut) {
         timedOut = true;

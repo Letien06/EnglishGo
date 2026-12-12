@@ -231,6 +231,7 @@ export interface VocabSetSession {
   history?: VocabStudyHistoryCard[];
   masteredWords?: number;
   totalWords?: number;
+  totalDueWords?: number;
   /** Continue mode sets this when every Part in the source set is mastered. */
   studyComplete?: boolean;
 }

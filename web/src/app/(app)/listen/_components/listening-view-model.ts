@@ -53,6 +53,11 @@ export function practiceHref(test: DauToeicPartTest) {
   return `/${test.part >= 5 ? "read" : "listen"}/practice?part=part${test.part}&testId=${encodeURIComponent(test.testId)}&mode=normal&q=${test.nextIndex}`;
 }
 
+export function mistakeReviewHref(test: DauToeicPartTest) {
+  const skill = test.part >= 5 ? "reading" : "listening";
+  return `/review/practice?skill=${skill}&part=${test.part}&testId=${encodeURIComponent(test.testId)}&run=hero-due`;
+}
+
 export function resumePosition(test: DauToeicPartTest) {
   const grouped = [3, 4, 6, 7].includes(test.part);
   const total = grouped ? test.itemCount : test.questionCount;

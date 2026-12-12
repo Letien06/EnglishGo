@@ -159,9 +159,9 @@ export default function VocabLearnTabClient({ groupId, userUid, initialCatalog =
             type="button"
             onClick={() => setFilter("due")}
             className="text-left hover:opacity-80 transition-opacity cursor-pointer bg-transparent border-none p-0 text-inherit"
-            title="Lọc các bộ có từ cần ôn"
+            title="Lọc các bộ trong nhóm đang chọn có từ cần ôn"
           >
-            <span><strong>{ready ? totals.due : "—"}</strong> cần ôn</span>
+            <span><strong>{ready ? totals.due : "—"}</strong> cần ôn trong nhóm này</span>
           </button>
           {next && <Link className={`${vocabStyles.button} ${vocabStyles.primary} ${vocabStyles.catalogSummaryAction}`} href={studyHref(next.internalSetId, nextIntent)}>{nextIntent === "review" ? "Ôn lại" : resume ? "Tiếp tục học" : "Bắt đầu học"} →</Link>}
         </div>

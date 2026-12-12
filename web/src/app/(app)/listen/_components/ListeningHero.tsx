@@ -2,7 +2,7 @@ import Link from "@/components/IntentLink";
 import AnimatedNumber from "@/components/AnimatedNumber";
 import type { DauToeicPartTest } from "@/types/dautoeic";
 import ListeningIcon from "./ListeningIcon";
-import { practiceHref, resumePosition, summarizeTests, testProgress, type StudySkill } from "./listening-view-model";
+import { mistakeReviewHref, practiceHref, resumePosition, summarizeTests, testProgress, type StudySkill } from "./listening-view-model";
 import useListeningStreak from "./useListeningStreak";
 import styles from "./listening.module.css";
 
@@ -32,7 +32,7 @@ export default function ListeningHero({ tests, part, skill = "listening", authen
       <p>{resume ? `${resume.testName} · Part ${part} · ${resumeIsDue ? "Có câu sai cần ôn" : resumePosition(resume)}` : "Không cần học thật nhiều. Chỉ cần bắt đầu và đều đặn."}</p>
       <span className={styles.resumeSource} aria-hidden={!resume || undefined}>{resume ? `${resume.setName} · Đã làm ${resume.done}/${resume.questionCount} câu` : "\u00a0"}</span>
       <div className={styles.resumeActions}>
-        {next ? <Link className={styles.primaryButton} href={practiceHref(next)} aria-label={resume ? `${resumeIsDue ? "Ôn câu sai" : "Tiếp tục học"} ${resume.testName} - ${resume.setName}` : `Bắt đầu bài ${label} được gợi ý`}>
+        {next ? <Link className={styles.primaryButton} href={resume && resumeIsDue ? mistakeReviewHref(resume) : practiceHref(next)} aria-label={resume ? `${resumeIsDue ? "Ôn câu sai" : "Tiếp tục học"} ${resume.testName} - ${resume.setName}` : `Bắt đầu bài ${label} được gợi ý`}>
           <ListeningIcon name={icon} />{resume ? (resumeIsDue ? "Ôn câu sai" : "Tiếp tục học") : `Bắt đầu luyện ${label}`}<ListeningIcon name="arrow" />
         </Link> : <a className={styles.primaryButton} href="#listening-library">Khám phá bài {label}<ListeningIcon name="arrow" /></a>}
         <span className={styles.heroNote}><ListeningIcon name="spark" /> Từng câu nhỏ, tiến bộ lớn</span>

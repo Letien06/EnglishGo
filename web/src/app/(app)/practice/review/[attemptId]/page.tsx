@@ -23,8 +23,10 @@ export default async function PracticeReviewPage({ params, searchParams }: Props
   const review = await getAttemptReview(user.uid, Number(attemptId));
   const attempt = review.attempt;
   const selectedPart = part && /^[1-7]$/.test(part) ? Number(part) : null;
-  const wrongAnswers = review.answers.filter((answer) => !answer.correct);
-  const unansweredAnswers = review.answers.filter((answer) => !answer.correct && answer.selectedOptionId == null && !answer.selectedAnswer);
+  const isUnansweredAnswer = (answer: (typeof review.answers)[number]) =>
+    !answer.correct && answer.selectedOptionId == null && !answer.selectedAnswer;
+  const unansweredAnswers = review.answers.filter(isUnansweredAnswer);
+  const wrongAnswers = review.answers.filter((answer) => !answer.correct && !isUnansweredAnswer(answer));
   const statusFiltered = filter === "wrong"
     ? wrongAnswers
     : filter === "unanswered"
@@ -61,7 +63,9 @@ export default async function PracticeReviewPage({ params, searchParams }: Props
           <section className="rounded-xl border border-line bg-surface p-8 text-center shadow-sm">
             <strong className="text-6xl text-accent">{attempt.correctCount}</strong>
             <p className="mt-2 text-lg text-ink">/ {attempt.questionCount} câu đúng</p>
-            <p className="mt-2 text-sm text-muted">({accuracy}% chính xác)</p>
+            <p className="mt-2 text-sm text-muted">
+              ({accuracy}% chính xác · {wrongAnswers.length} chọn sai · {unansweredAnswers.length} bỏ trống)
+            </p>
             <div className="mt-5 rounded-xl bg-surface-soft p-4">
               <p className="text-xs font-extrabold uppercase text-muted">Điểm TOEIC ước tính</p>
               <p className="mt-1 text-3xl font-extrabold text-ink">
@@ -90,7 +94,7 @@ export default async function PracticeReviewPage({ params, searchParams }: Props
             <div className="mt-5 flex flex-wrap justify-center gap-2 text-xs font-bold text-muted">
               <span className="rounded-full bg-surface-soft px-3 py-1">{attempt.mode === "exam" ? "Đề đầy đủ" : `Thi theo ${partLabel(attempt.parts)}`}</span>
               <span className="rounded-full bg-surface-soft px-3 py-1">{attempt.durationMinutes} phút cấu hình</span>
-              <span className="rounded-full bg-surface-soft px-3 py-1">{formatElapsed(attempt.elapsedMillis)} đã làm</span>
+              <span className="rounded-full bg-surface-soft px-3 py-1">{formatElapsed(attempt.elapsedMillis, attempt.durationMinutes, attempt.expired)} đã làm</span>
               {attempt.expired ? <span className="rounded-full bg-red-50 px-3 py-1 text-red-600">Quá giờ</span> : null}
             </div>
           </section>
@@ -216,10 +220,12 @@ export default async function PracticeReviewPage({ params, searchParams }: Props
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="font-bold text-ink">Câu {displayNumber} <span className="text-xs text-muted">(Phần {answer.part})</span></h2>
                     <p className={`text-sm font-bold ${answer.correct ? "text-green-600" : isUnanswered ? "text-amber-600" : "text-red-600"}`}>
-                      {answer.correct ? "Đúng" : isUnanswered ? "Bỏ trống" : "Sai"}
+                      {answer.correct ? "Đúng" : isUnanswered ? "Bỏ trống" : "Chọn sai"}
                     </p>
                   </div>
-                  <p className="mt-2 text-xs font-semibold text-muted">Dạng lỗi: {answer.weakTag}</p>
+                  <p className="mt-2 text-xs font-semibold text-muted">
+                    {isUnanswered ? "Trạng thái: Chưa chọn đáp án" : `Chủ điểm: ${formatWeakTagVi(answer.weakTag, answer.part)}`}
+                  </p>
                   {answer.audioUrl ? (
                     <audio controls preload="metadata" src={answer.audioUrl} className="mt-3 w-full max-w-md">
                       Trình duyệt không hỗ trợ phát âm thanh.
@@ -304,11 +310,36 @@ function partLabel(parts: number[]): string {
   return `Phần ${parts.join(", ")}`;
 }
 
-function formatElapsed(value: number): string {
-  const totalSeconds = Math.max(0, Math.round(value / 1000));
+function formatElapsed(value: number, durationMinutes?: number, expired?: boolean): string {
+  const maxMillis = durationMinutes && durationMinutes > 0 ? durationMinutes * 60_000 : null;
+  const clamped = maxMillis != null && value > maxMillis ? maxMillis : value;
+  const totalSeconds = Math.max(0, Math.round(clamped / 1000));
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
-  return `${minutes} phút ${seconds} giây`;
+  const overLimit = expired || (maxMillis != null && value > maxMillis);
+  return `${minutes} phút ${seconds} giây${overLimit ? " (hết giờ)" : ""}`;
+}
+
+function formatWeakTagVi(tag: string | null | undefined, part: number): string {
+  const map: Record<string, string> = {
+    "part-1-photo-detail": "Nghe mô tả tranh (Part 1)",
+    "part-2-question-response": "Hỏi – đáp nhanh (Part 2)",
+    "part-3-detail": "Chi tiết hội thoại (Part 3)",
+    "part-3-conversation": "Ý chính hội thoại (Part 3)",
+    "part-4-purpose": "Mục đích bài nói (Part 4)",
+    "part-4-talk-detail": "Chi tiết bài nói ngắn (Part 4)",
+    "part-5-clause-connector": "Liên từ & mệnh đề (Part 5)",
+    "part-5-verb-form": "Thì & dạng động từ (Part 5)",
+    "part-5-noun-determiner": "Từ loại & cấu trúc câu (Part 5)",
+    "part-5-grammar": "Ngữ pháp & từ vựng (Part 5)",
+    "part-6-text-cohesion": "Liên kết đoạn văn (Part 6)",
+    "part-6-sentence-completion": "Hoàn thành đoạn văn (Part 6)",
+    "part-7-inference": "Đọc hiểu suy luận (Part 7)",
+    "part-7-main-idea": "Ý chính bài đọc (Part 7)",
+    "part-7-detail": "Đọc hiểu chi tiết (Part 7)",
+  };
+  if (tag && map[tag]) return map[tag];
+  return `Kỹ năng Phần ${part}`;
 }
 
 function eligibilityTitle(value: string): string {

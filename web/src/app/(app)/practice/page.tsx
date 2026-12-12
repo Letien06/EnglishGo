@@ -1,14 +1,52 @@
 import Link from "@/components/IntentLink";
 import { findTests, getHistory } from "@/lib/services/practice";
-import PracticeTestLauncher, { type PracticeTestUserStat } from "./PracticeTestLauncher";
+import PracticeTestLauncher, { type PracticeDraftSummary, type PracticeTestUserStat } from "./PracticeTestLauncher";
 import PracticePageHeading from "./PracticePageHeading";
 import styles from "../listen/_components/listening.module.css";
 import { getReadIdentity } from "@/lib/auth/session";
+import { adminDb } from "@/lib/firestore/db";
 
 export const dynamic = "force-dynamic";
 
 interface Props {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+async function readServerDrafts(uid: string): Promise<Record<number, PracticeDraftSummary>> {
+  try {
+    const snap = await adminDb
+      .collection("users")
+      .doc(uid)
+      .collection("practiceDrafts")
+      .orderBy("updatedAtMillis", "desc")
+      .limit(50)
+      .get();
+    const result: Record<number, PracticeDraftSummary> = {};
+    for (const doc of snap.docs) {
+      const data = doc.data() ?? {};
+      const testId = typeof data.testId === "number" && Number.isInteger(data.testId) ? data.testId : null;
+      if (testId == null || result[testId]) continue;
+      const mode = data.mode === "part" ? "part" : "exam";
+      const parts = Array.isArray(data.parts)
+        ? data.parts.filter((part): part is number => typeof part === "number" && Number.isInteger(part) && part >= 1 && part <= 7)
+        : [1, 2, 3, 4, 5, 6, 7];
+      const durationMinutes = typeof data.durationMinutes === "number" && Number.isFinite(data.durationMinutes) && data.durationMinutes >= 1 ? data.durationMinutes : 120;
+      const updatedAtMillis = typeof data.updatedAtMillis === "number" && Number.isFinite(data.updatedAtMillis) ? data.updatedAtMillis : 0;
+      let answeredCount = 0;
+      if (typeof data.payload === "string") {
+        try {
+          const parsed = JSON.parse(data.payload) as { answers?: Record<string, { selectedOptionId?: unknown; textResponse?: unknown }> };
+          answeredCount = Object.values(parsed.answers ?? {}).filter((entry) => entry?.selectedOptionId != null || Boolean(entry?.textResponse)).length;
+        } catch {
+          answeredCount = 0;
+        }
+      }
+      result[testId] = { mode, parts: parts.length ? parts : [1, 2, 3, 4, 5, 6, 7], durationMinutes, answeredCount, updatedAtMillis, source: "server" };
+    }
+    return result;
+  } catch {
+    return {};
+  }
 }
 
 export default async function PracticePage({ searchParams }: Props) {
@@ -24,9 +62,12 @@ export default async function PracticePage({ searchParams }: Props) {
     getReadIdentity(),
   ]);
 
-  const history = user?.uid
-    ? await getHistory(user.uid, 50).catch(() => ({ items: [] }))
-    : { items: [] };
+  const [history, serverDraftsByTestId] = user?.uid
+    ? await Promise.all([
+        getHistory(user.uid, 50).catch(() => ({ items: [] })),
+        readServerDrafts(user.uid),
+      ])
+    : [{ items: [] }, {}];
 
   const testStatsByTestId: Record<number, PracticeTestUserStat> = {};
   for (const attempt of history.items) {
@@ -63,6 +104,7 @@ export default async function PracticePage({ searchParams }: Props) {
           tests={tests.items}
           userUid={user?.uid ?? null}
           testStatsByTestId={testStatsByTestId}
+          serverDraftsByTestId={serverDraftsByTestId}
         />
 
         {tests.items.length === 0 && (

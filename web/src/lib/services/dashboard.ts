@@ -7,6 +7,8 @@ import { BadRequest, Unauthorized } from "@/lib/api/response";
 import { invalidateCurrentUserProfileCache } from "@/lib/auth/session";
 import { readServerCache } from "@/lib/server-cache";
 import { dashboardCacheTag, invalidateLearnerActivityCaches } from "./learner-cache";
+import { countTotalDueVocabWords } from "./vocab";
+import { formatPracticeLabel } from "@/lib/practice-label";
 import { dashboardDateKey, dashboardRange, defaultDashboardPreferences, isDashboardDate, type DashboardMetrics, type DashboardPeriod, type DashboardPreferences, type DashboardStats, type DashboardView, type GoalKey } from "@/lib/dashboard-model";
 
 const score = z.number().int().min(0).max(990).multipleOf(5);
@@ -70,32 +72,39 @@ export function aggregateDashboardMetrics(rows: Record<string, unknown>[]): Dash
 
 async function latestResumeDraft(userRef: FirebaseFirestore.DocumentReference): Promise<DashboardView["resumeDraft"]> {
   try {
-    const snap = await userRef.collection("practiceDrafts").orderBy("updatedAtMillis", "desc").limit(1).get();
-    const doc = snap?.docs?.[0];
-    if (!doc) return null;
-    const data = doc.data() ?? {};
-    const testId = number(data.testId);
-    if (testId == null) return null;
-    const mode = typeof data.mode === "string" && data.mode ? data.mode : "exam";
-    const duration = number(data.durationMinutes) ?? 120;
-    const parts = Array.isArray(data.parts)
-      ? data.parts.filter((part): part is number => typeof part === "number" && Number.isInteger(part) && part >= 1 && part <= 7)
-      : [];
-    let answeredCount = 0;
-    if (typeof data.payload === "string") {
-      try {
-        const parsed = JSON.parse(data.payload) as { answers?: Record<string, { selectedOptionId?: unknown; textResponse?: unknown }> };
-        answeredCount = Object.values(parsed.answers ?? {}).filter((entry) => entry?.selectedOptionId != null || Boolean(entry?.textResponse)).length;
-      } catch {
-        answeredCount = 0;
+    const snap = await userRef.collection("practiceDrafts").orderBy("updatedAtMillis", "desc").limit(5).get();
+    const now = Date.now();
+    for (const doc of snap?.docs ?? []) {
+      const data = doc.data() ?? {};
+      const testId = number(data.testId);
+      if (testId == null) continue;
+      const mode = typeof data.mode === "string" && data.mode ? data.mode : "exam";
+      const duration = number(data.durationMinutes) ?? 120;
+      const startedAtMillis = number(data.startedAtMillis);
+      // Do not promote already-expired drafts as an active resume CTA on /hub.
+      if (startedAtMillis != null && now > startedAtMillis + duration * 60_000) continue;
+      const parts = Array.isArray(data.parts)
+        ? data.parts.filter((part): part is number => typeof part === "number" && Number.isInteger(part) && part >= 1 && part <= 7)
+        : [];
+      let answeredCount = 0;
+      if (typeof data.payload === "string") {
+        try {
+          const parsed = JSON.parse(data.payload) as { answers?: Record<string, { selectedOptionId?: unknown; textResponse?: unknown }> };
+          answeredCount = Object.values(parsed.answers ?? {}).filter((entry) => entry?.selectedOptionId != null || Boolean(entry?.textResponse)).length;
+        } catch {
+          answeredCount = 0;
+        }
       }
+      const params = new URLSearchParams({ mode, parts: parts.join(","), time: String(duration) });
+      const rawTitle = typeof data.title === "string" && data.title.trim() ? formatPracticeLabel(data.title.trim()) : `Đề thi #${testId}`;
+      const scope = mode === "part" && parts.length > 0 ? `Part ${parts.join(", ")}` : "Full Test";
+      return {
+        title: `${rawTitle} · ${scope}`,
+        href: `/practice/session/${testId}?${params.toString()}`,
+        answeredCount,
+      };
     }
-    const params = new URLSearchParams({ mode, parts: parts.join(","), time: String(duration) });
-    return {
-      title: typeof data.title === "string" && data.title.trim() ? data.title.trim() : `Đề thi #${testId}`,
-      href: `/practice/session/${testId}?${params.toString()}`,
-      answeredCount,
-    };
+    return null;
   } catch {
     return null;
   }
@@ -106,15 +115,16 @@ export async function getDashboardView(uid: string, greetingName?: string): Prom
   const todayDateKey = dashboardDateKey();
   return readServerCache(async () => {
     const userRef = adminDb.collection("users").doc(uid);
-    const [profileSnapshot, todaySnapshot, resumeDraft] = await Promise.all([
+    const [profileSnapshot, todaySnapshot, resumeDraft, countedDueWords] = await Promise.all([
       userRef.get(),
       userRef.collection("dailySummaries").doc(todayDateKey).get(),
       latestResumeDraft(userRef),
+      countTotalDueVocabWords(uid),
     ]);
     const profile = profileSnapshot.data() ?? {};
     const today = metricsFromDailySummary(todaySnapshot.exists ? todaySnapshot.data() : undefined);
     const streak = coherentProfileStudyStreak(profile, todayDateKey) ?? await getStudyStreak(uid);
-    const dueVocabWords = number(profile.vocabDueWords);
+    const dueVocabWords = countedDueWords ?? number(profile.vocabDueWords);
     return {
       greetingName: greetingName || (typeof profile.displayName === "string" ? profile.displayName : "Bạn"),
       todayDateKey,

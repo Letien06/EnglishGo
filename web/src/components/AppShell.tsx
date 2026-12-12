@@ -111,6 +111,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const isPracticeWorkspace =
     pathname.startsWith("/listen/practice") ||
     pathname.startsWith("/read/practice") ||
+    pathname.startsWith("/review/practice") ||
     pathname.startsWith("/practice/session") ||
     pathname.startsWith("/writing/practice");
   const isScratchWorkspace =

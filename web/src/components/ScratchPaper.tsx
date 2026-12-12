@@ -164,7 +164,7 @@ export default function ScratchPaper({
   const trigger = <button
       ref={triggerRef}
       type="button"
-      className={`${buttonClass} ${launcherSlot ? "scratch-paper-toolbar-launcher" : "fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-[55] rounded-full border-teal-line bg-teal-soft px-4 shadow-lg shadow-slate-950/10"} ${className ?? ""}`}
+      className={`${buttonClass} ${launcherSlot ? "scratch-paper-toolbar-launcher" : "fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-[55] rounded-full border-teal-line bg-teal-soft px-4 shadow-lg shadow-slate-950/10 xl:bottom-[calc(1rem+env(safe-area-inset-bottom))]"} ${className ?? ""}`}
       aria-haspopup="dialog"
       aria-expanded={isOpen && !minimized}
       onClick={() => { setMinimized(false); setOpen(true); }}
@@ -187,7 +187,7 @@ export default function ScratchPaper({
       data-dictionary-ignore="true"
       data-scratch-paper="true"
       data-scratch-context={contextKey}
-      className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[54] flex max-h-[min(42rem,calc(100dvh-6rem))] flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl shadow-slate-950/20 sm:inset-x-auto sm:bottom-20 sm:right-4 sm:w-[min(27rem,calc(100vw-2rem))]"
+      className="fixed inset-x-3 bottom-[calc(8.25rem+env(safe-area-inset-bottom))] z-[54] flex max-h-[min(42rem,calc(100dvh-10rem))] flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl shadow-slate-950/20 sm:inset-x-auto sm:right-4 sm:w-[min(27rem,calc(100vw-2rem))] xl:bottom-20 xl:max-h-[min(42rem,calc(100dvh-6rem))]"
       onKeyDown={handlePanelKeyDown}
       onKeyUp={stopPanelEvent}
       onPointerDown={stopPanelEvent}

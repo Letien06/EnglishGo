@@ -1097,6 +1097,21 @@ export async function getFilteredSessionForPart(
   };
 }
 
+export async function countTotalDueVocabWords(uid: string): Promise<number | null> {
+  if (!uid?.trim()) return null;
+  try {
+    const query = progressCollection(uid).where("nextReviewAtMillis", "<=", Date.now());
+    if (typeof (query as { count?: unknown }).count === "function") {
+      const agg = await query.count().get();
+      const total = agg.data().count;
+      return typeof total === "number" && Number.isFinite(total) ? Math.max(0, total) : null;
+    }
+  } catch {
+    // Fall back to caller-provided estimate when count aggregation is unavailable.
+  }
+  return null;
+}
+
 export async function getReviewSession(
   uid: string,
   size: number,
@@ -1107,24 +1122,30 @@ export async function getReviewSession(
   // Ask Firestore for due rows directly instead of downloading every word the
   // learner has ever seen. The extra buffer handles legacy rows with an
   // incomplete status while keeping the response small.
-  const snapshot = await progressCollection(uid)
-    .where("nextReviewAtMillis", "<=", now)
-    .orderBy("nextReviewAtMillis", "asc")
-    .limit(Math.max(safeSize * 2, safeSize + 20))
-    .get();
-  const selected = snapshot.docs
+  const [snapshot, countedDue] = await Promise.all([
+    progressCollection(uid)
+      .where("nextReviewAtMillis", "<=", now)
+      .orderBy("nextReviewAtMillis", "asc")
+      .limit(Math.max(safeSize * 2, safeSize + 20))
+      .get(),
+    countTotalDueVocabWords(uid),
+  ]);
+  const dueDocs = snapshot.docs
     .map(toProgressDoc)
-    .filter((progress) => progress.status !== "NEW" && progress.nextReviewAtMillis != null)
-    .slice(0, safeSize);
+    .filter((progress) => progress.status !== "NEW" && progress.nextReviewAtMillis != null);
+  const selected = dueDocs.slice(0, safeSize);
   const wordMap = await wordsByIds(selected.map((progress) => progress.wordId));
 
   const progressByWordId = new Map(selected.map((progress) => [progress.wordId, progress]));
+  const words = orderWordsForReview(
+    selected.flatMap((progress) => { const word = wordMap.get(progress.wordId); return word ? [word] : []; }),
+    progressByWordId, now,
+  ).map((word) => toWordCard(word, progressByWordId.get(word.id)?.status === "MASTERED"));
+
   return {
     set: { id: 0, title: "Ôn tập", topic: "Review" },
-    words: orderWordsForReview(
-      selected.flatMap((progress) => { const word = wordMap.get(progress.wordId); return word ? [word] : []; }),
-      progressByWordId, now,
-    ).map((word) => toWordCard(word, progressByWordId.get(word.id)?.status === "MASTERED")),
+    words,
+    totalDueWords: Math.max(words.length, dueDocs.length, countedDue ?? 0),
   };
 }
 

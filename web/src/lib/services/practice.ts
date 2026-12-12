@@ -1305,6 +1305,8 @@ function buildWeakTagBreakdown(answers: ReviewAnswer[]): Array<{
 }> {
   const stats = new Map<string, { tag: string; part: number; wrong: number; total: number }>();
   for (const answer of answers) {
+    // Do not infer grammar/topic weak tags from unanswered blank questions.
+    if (answer.selectedOptionId == null && !answer.selectedAnswer) continue;
     const tag = answer.weakTag || classifyPracticeWeakTag(answer.part, answer.questionText);
     const current = stats.get(tag) ?? { tag, part: answer.part, wrong: 0, total: 0 };
     current.total += 1;

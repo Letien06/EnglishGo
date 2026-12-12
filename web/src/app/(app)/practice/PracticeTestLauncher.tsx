@@ -29,16 +29,37 @@ export interface PracticeTestUserStat {
   latestAttemptId: number;
 }
 
+export interface PracticeDraftSummary {
+  mode: "exam" | "part";
+  parts: number[];
+  durationMinutes: number;
+  answeredCount: number;
+  updatedAtMillis: number;
+  source: "local" | "server";
+}
+
 interface Props {
   tests: PracticeTestCard[];
   userUid: string | null;
   testStatsByTestId?: Record<number, PracticeTestUserStat>;
+  serverDraftsByTestId?: Record<number, PracticeDraftSummary>;
 }
 
 type ModalTab = "exam" | "practice";
 type StatusFilter = "all" | "draft" | "done" | "new";
 
-export default function PracticeTestLauncher({ tests, userUid, testStatsByTestId = {} }: Props) {
+function parsePracticeSessionKey(sessionKey: string): { testId: number; mode: "exam" | "part"; parts: number[]; durationMinutes: number } | null {
+  const match = /^practice-(\d+)-(exam|part)-parts-([0-9-]+)-time-(\d+)$/.exec(sessionKey);
+  if (!match) return null;
+  const testId = Number(match[1]);
+  const mode = match[2] as "exam" | "part";
+  const parts = match[3].split("-").map(Number).filter((p) => Number.isInteger(p) && p >= 1 && p <= 7);
+  const durationMinutes = Number(match[4]);
+  if (!Number.isInteger(testId) || parts.length === 0 || !Number.isFinite(durationMinutes) || durationMinutes < 1) return null;
+  return { testId, mode, parts, durationMinutes };
+}
+
+export default function PracticeTestLauncher({ tests, userUid, testStatsByTestId = {}, serverDraftsByTestId = {} }: Props) {
   const router = useRouter();
   const [selectedTest, setSelectedTest] = useState<PracticeTestCard | null>(null);
   const [tab, setTab] = useState<ModalTab>("exam");
@@ -47,40 +68,67 @@ export default function PracticeTestLauncher({ tests, userUid, testStatsByTestId
   const [startingLabel, setStartingLabel] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [draftTestIds, setDraftTestIds] = useState<Set<number>>(new Set());
+  const [localDraftsByTestId, setLocalDraftsByTestId] = useState<Record<number, PracticeDraftSummary>>({});
   const lastWarmupKey = useRef("");
   const modalRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (!userUid || typeof window === "undefined") return;
     try {
-      const found = new Set<number>();
-      for (const test of tests) {
-        const fullKey = practiceDraftKey(userUid, makeSessionKey(test.id, "exam", ALL_PARTS, FULL_TEST_MINUTES));
-        if (window.localStorage.getItem(fullKey) != null) {
-          found.add(test.id);
+      const userPrefix = practiceDraftKey(userUid, "");
+      const found: Record<number, PracticeDraftSummary> = {};
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const key = window.localStorage.key(i);
+        if (!key || !key.startsWith(userPrefix)) continue;
+        const sessionKey = key.slice(userPrefix.length);
+        const parsedKey = parsePracticeSessionKey(sessionKey);
+        if (!parsedKey) continue;
+        let answeredCount = 0;
+        let updatedAtMillis = 0;
+        try {
+          const raw = window.localStorage.getItem(key);
+          const payload = raw ? (JSON.parse(raw) as { ownerUid?: unknown; answers?: Record<string, { selectedOptionId?: unknown; textResponse?: unknown }>; updatedAtMillis?: unknown }) : null;
+          if (!payload || (payload.ownerUid != null && payload.ownerUid !== userUid)) continue;
+          answeredCount = Object.values(payload.answers ?? {}).filter((entry) => entry?.selectedOptionId != null || Boolean(entry?.textResponse)).length;
+          updatedAtMillis = typeof payload.updatedAtMillis === "number" && Number.isFinite(payload.updatedAtMillis) ? payload.updatedAtMillis : 0;
+        } catch {
           continue;
         }
-        const prefix = `englishweb:practice-draft:v1:${userUid}:practice-${test.id}-`;
-        for (let i = 0; i < window.localStorage.length; i++) {
-          const key = window.localStorage.key(i);
-          if (key && key.startsWith(prefix)) {
-            found.add(test.id);
-            break;
-          }
+        const existing = found[parsedKey.testId];
+        if (!existing || updatedAtMillis >= existing.updatedAtMillis) {
+          found[parsedKey.testId] = {
+            mode: parsedKey.mode,
+            parts: parsedKey.parts,
+            durationMinutes: parsedKey.durationMinutes,
+            answeredCount,
+            updatedAtMillis,
+            source: "local",
+          };
         }
       }
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setDraftTestIds(found);
+      setLocalDraftsByTestId(found);
     } catch {
       // Ignore storage access errors in private mode.
     }
   }, [tests, userUid]);
 
+  const draftsByTestId = useMemo(() => {
+    const merged: Record<number, PracticeDraftSummary> = { ...serverDraftsByTestId };
+    for (const [idStr, local] of Object.entries(localDraftsByTestId)) {
+      const id = Number(idStr);
+      const server = merged[id];
+      if (!server || local.updatedAtMillis >= server.updatedAtMillis) {
+        merged[id] = local;
+      }
+    }
+    return merged;
+  }, [localDraftsByTestId, serverDraftsByTestId]);
+
   const filteredTests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return tests.filter((test) => {
-      const hasDraft = draftTestIds.has(test.id);
+      const hasDraft = Boolean(draftsByTestId[test.id]);
       const hasStat = Boolean(testStatsByTestId[test.id]);
       if (statusFilter === "draft" && !hasDraft) return false;
       if (statusFilter === "done" && !hasStat) return false;
@@ -89,10 +137,17 @@ export default function PracticeTestLauncher({ tests, userUid, testStatsByTestId
       const label = `${formatPracticeLabel(test.title)} ${formatPracticeLabel(test.type)}`.toLowerCase();
       return label.includes(q);
     });
-  }, [draftTestIds, searchQuery, statusFilter, testStatsByTestId, tests]);
+  }, [draftsByTestId, searchQuery, statusFilter, testStatsByTestId, tests]);
 
-  function openModal(test: PracticeTestCard, nextTab: ModalTab) {
+  function openModal(test: PracticeTestCard, nextTab: ModalTab, resumeDraft?: PracticeDraftSummary) {
     setSelectedTest(test);
+    if (resumeDraft) {
+      const isFull = resumeDraft.mode === "exam" && resumeDraft.parts.length === ALL_PARTS.length;
+      setTab(isFull ? "exam" : "practice");
+      setSelectedParts(resumeDraft.parts);
+      setDurationMinutes(resumeDraft.durationMinutes);
+      return;
+    }
     setTab(nextTab);
     if (nextTab === "exam") {
       setSelectedParts(ALL_PARTS);
@@ -150,9 +205,14 @@ export default function PracticeTestLauncher({ tests, userUid, testStatsByTestId
     : "";
   const selectedPartsKey = selectedParts.join(",");
   const hasLocalDraft = useMemo(() => {
-    if (!userUid || !currentSessionKey || typeof window === "undefined") return false;
+    if (!selectedTest || !currentSessionKey) return false;
+    const server = serverDraftsByTestId[selectedTest.id];
+    if (server && makeSessionKey(selectedTest.id, server.mode, server.parts, server.durationMinutes) === currentSessionKey) {
+      return true;
+    }
+    if (!userUid || typeof window === "undefined") return false;
     try { return window.localStorage.getItem(practiceDraftKey(userUid, currentSessionKey)) != null; } catch { return false; }
-  }, [currentSessionKey, userUid]);
+  }, [currentSessionKey, selectedTest, serverDraftsByTestId, userUid]);
   const warning = validDuration && totalQuestions > 0 && durationMinutes < Math.max(1, Math.round(totalQuestions / 3))
     ? `Thời gian khá ngắn cho ${totalQuestions} câu.`
     : "";
@@ -231,10 +291,29 @@ export default function PracticeTestLauncher({ tests, userUid, testStatsByTestId
         </div>
       )}
 
+      {tests.length > 0 && filteredTests.length === 0 ? (
+        <section className="rounded-xl border border-line bg-surface p-8 text-center">
+          <p className="font-bold text-ink">Không tìm thấy đề thi phù hợp trong trang này.</p>
+          <p className="mt-1 text-sm text-muted">
+            Bộ lọc hiện chỉ áp dụng trên danh sách đang hiển thị. Bạn có thể xóa bộ lọc hoặc chuyển sang trang tiếp.
+          </p>
+          <button
+            type="button"
+            onClick={() => { setSearchQuery(""); setStatusFilter("all"); }}
+            className="mt-4 rounded-xl bg-primary px-4 py-2 text-xs font-extrabold text-gold-ink"
+          >
+            Xóa bộ lọc
+          </button>
+        </section>
+      ) : (
       <div className="practice-test-grid grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {filteredTests.map((test) => {
           const stat = testStatsByTestId[test.id];
-          const hasDraft = draftTestIds.has(test.id);
+          const draft = draftsByTestId[test.id];
+          const hasDraft = Boolean(draft);
+          const draftLabel = draft
+            ? `${draft.mode === "exam" ? "Full Test" : `Part ${draft.parts.join(", ")}`} · ${draft.durationMinutes} phút${draft.answeredCount > 0 ? ` (${draft.answeredCount} câu)` : ""}`
+            : "";
           return (
             <article key={test.id} className="premium-card premium-card--interactive practice-test-card p-5">
               <header className="space-y-1">
@@ -258,22 +337,24 @@ export default function PracticeTestLauncher({ tests, userUid, testStatsByTestId
                 <span>{test.totalQuestions} câu</span>
                 <span>{test.duration} phút</span>
               </div>
-              {stat ? (
+              {hasDraft ? (
+                <p className="mt-3 text-sm font-semibold text-amber-700 dark:text-amber-300">
+                  Nháp: {draftLabel}
+                </p>
+              ) : stat ? (
                 <p className="mt-3 text-sm font-semibold text-teal-ink">
                   Cao nhất:{" "}
                   {stat.bestProjectedScore != null
                     ? `~${stat.bestProjectedScore}/${stat.maxScore} TOEIC (${stat.bestScore}%)`
                     : `${stat.bestScore}%`}
                 </p>
-              ) : hasDraft ? (
-                <p className="mt-3 text-sm font-semibold text-amber-700">Đã lưu nháp trên thiết bị</p>
               ) : (
                 <p className="mt-3 text-sm text-muted">Chưa luyện tập</p>
               )}
               <div className="mt-5 flex gap-2">
                 <button
                   type="button"
-                  onClick={() => openModal(test, "exam")}
+                  onClick={() => openModal(test, draft && draft.mode === "part" ? "practice" : "exam", draft)}
                   className="premium-primary flex-1 px-4 py-2 text-sm"
                 >
                   {hasDraft ? "Làm tiếp" : "Thi thử"}
@@ -296,6 +377,7 @@ export default function PracticeTestLauncher({ tests, userUid, testStatsByTestId
           );
         })}
       </div>
+      )}
 
       {startingLabel ? <PracticeBusyOverlay title={startingLabel} description="Đang tải dữ liệu đề, audio và ảnh..." /> : null}
 
