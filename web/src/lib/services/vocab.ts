@@ -1097,19 +1097,32 @@ export async function getFilteredSessionForPart(
   };
 }
 
-export async function countTotalDueVocabWords(uid: string): Promise<number | null> {
-  if (!uid?.trim()) return null;
+export type DueVocabCountResult =
+  | { status: "ok"; count: number }
+  | { status: "error"; count: null }
+  | { status: "unsupported"; count: null };
+
+export async function getDueVocabCountResult(uid: string): Promise<DueVocabCountResult> {
+  if (!uid?.trim()) return { status: "unsupported", count: null };
   try {
     const query = progressCollection(uid).where("nextReviewAtMillis", "<=", Date.now());
-    if (typeof (query as { count?: unknown }).count === "function") {
-      const agg = await query.count().get();
-      const total = agg.data().count;
-      return typeof total === "number" && Number.isFinite(total) ? Math.max(0, total) : null;
+    if (typeof (query as { count?: unknown }).count !== "function") {
+      return { status: "unsupported", count: null };
     }
+    const agg = await query.count().get();
+    const total = agg.data().count;
+    if (typeof total === "number" && Number.isFinite(total)) {
+      return { status: "ok", count: Math.max(0, total) };
+    }
+    return { status: "error", count: null };
   } catch {
-    // Fall back to caller-provided estimate when count aggregation is unavailable.
+    return { status: "error", count: null };
   }
-  return null;
+}
+
+export async function countTotalDueVocabWords(uid: string): Promise<number | null> {
+  const result = await getDueVocabCountResult(uid);
+  return result.status === "ok" ? result.count : null;
 }
 
 export async function getReviewSession(
@@ -1119,6 +1132,7 @@ export async function getReviewSession(
   requireUid(uid);
   const now = Date.now();
   const safeSize = Math.max(1, Math.min(100, Math.trunc(size)));
+  const queryLimit = Math.max(safeSize * 2, safeSize + 20);
   // Ask Firestore for due rows directly instead of downloading every word the
   // learner has ever seen. The extra buffer handles legacy rows with an
   // incomplete status while keeping the response small.
@@ -1126,13 +1140,14 @@ export async function getReviewSession(
     progressCollection(uid)
       .where("nextReviewAtMillis", "<=", now)
       .orderBy("nextReviewAtMillis", "asc")
-      .limit(Math.max(safeSize * 2, safeSize + 20))
+      .limit(queryLimit)
       .get(),
     countTotalDueVocabWords(uid),
   ]);
-  const dueDocs = snapshot.docs
-    .map(toProgressDoc)
-    .filter((progress) => progress.status !== "NEW" && progress.nextReviewAtMillis != null);
+  const scannedDocs = snapshot.docs.map(toProgressDoc);
+  const dueDocs = scannedDocs.filter(
+    (progress) => progress.status !== "NEW" && progress.nextReviewAtMillis != null && progress.nextReviewAtMillis <= now,
+  );
   const selected = dueDocs.slice(0, safeSize);
   const wordMap = await wordsByIds(selected.map((progress) => progress.wordId));
 
@@ -1142,10 +1157,24 @@ export async function getReviewSession(
     progressByWordId, now,
   ).map((word) => toWordCard(word, progressByWordId.get(word.id)?.status === "MASTERED"));
 
+  const missingPlayableInSelected = selected.length - words.length;
+  const ineligibleInScanned = scannedDocs.length - dueDocs.length;
+
+  let totalDueWords: number | null;
+  if (snapshot.docs.length < queryLimit) {
+    // Full scan completed within queryLimit: exact count without trusting stale/failed aggregation.
+    totalDueWords = Math.max(words.length, dueDocs.length - missingPlayableInSelected);
+  } else if (countedDue !== null) {
+    totalDueWords = Math.max(words.length, countedDue - ineligibleInScanned - missingPlayableInSelected);
+  } else {
+    // Truncated scan + count aggregation failure: do NOT report queryLimit (e.g. 100) as account total.
+    totalDueWords = null;
+  }
+
   return {
     set: { id: 0, title: "Ôn tập", topic: "Review" },
     words,
-    totalDueWords: Math.max(words.length, dueDocs.length, countedDue ?? 0),
+    totalDueWords,
   };
 }
 

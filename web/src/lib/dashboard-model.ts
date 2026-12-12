@@ -25,17 +25,19 @@ export interface DashboardResumeDraft {
   title: string;
   href: string;
   answeredCount: number;
+  expiresAtMillis?: number;
 }
 export interface DashboardView {
   greetingName: string;
   todayDateKey: string;
+  serverNowMillis?: number;
   preferences: DashboardPreferences;
   today: DashboardMetrics;
   stats: DashboardMetrics;
   streakDays: number;
   longestStreakDays: number | null;
   totalXp: number;
-  dueVocabWords?: number;
+  dueVocabWords?: number | null;
   resumeDraft?: DashboardResumeDraft | null;
 }
 export interface DashboardStats { metrics: DashboardMetrics; start: string; end: string; coverageFrom?: string | null; partialHistory?: boolean }

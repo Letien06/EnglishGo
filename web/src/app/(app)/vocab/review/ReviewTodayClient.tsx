@@ -25,14 +25,25 @@ function playWordAudio(word: VocabWordCard) {
   }
 }
 
-export default function ReviewTodayClient({ uid, words, totalDueWords }: { uid: string; words: VocabWordCard[]; totalDueWords?: number }) {
+export default function ReviewTodayClient({
+  uid,
+  words,
+  totalDueWords,
+  loadError = false,
+}: {
+  uid: string;
+  words: VocabWordCard[];
+  totalDueWords?: number | null;
+  loadError?: boolean;
+}) {
   const queue = useVocabReviewQueue(uid, true);
   const [started, setStarted] = useState(false);
   const [finished, setFinished] = useState(false);
   const [wrongWords, setWrongWords] = useState<VocabWordCard[]>([]);
 
-  const accountTotalDue = Math.max(words.length, totalDueWords ?? words.length);
-  const remainingAfterRound = Math.max(0, accountTotalDue - words.length);
+  const hasExactTotal = typeof totalDueWords === "number" && Number.isFinite(totalDueWords);
+  const accountTotalDue = hasExactTotal ? Math.max(words.length, totalDueWords) : null;
+  const remainingAfterRound = accountTotalDue != null ? Math.max(0, accountTotalDue - words.length) : null;
   const relearningCount = words.filter((w) => !w.mastered).length;
   const dueReviewCount = Math.max(0, words.length - relearningCount);
 
@@ -54,7 +65,7 @@ export default function ReviewTodayClient({ uid, words, totalDueWords }: { uid: 
             className="rounded-xl bg-primary px-5 py-3 text-sm font-extrabold text-gold-ink shadow-sm transition-transform active:scale-95"
             onClick={() => setStarted(true)}
           >
-            Bắt đầu ôn {words.length} từ{remainingAfterRound > 0 ? ` / ${accountTotalDue} đến hạn` : " đến hạn"} →
+            Bắt đầu ôn {words.length} từ{remainingAfterRound != null && remainingAfterRound > 0 && accountTotalDue != null ? ` / ${accountTotalDue} đến hạn` : " đến hạn"} →
           </button>
         )}
       </div>
@@ -66,11 +77,24 @@ export default function ReviewTodayClient({ uid, words, totalDueWords }: { uid: 
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Tổng quan từ cần ôn">
           <div className="rounded-2xl border border-line bg-surface p-4">
             <span className="text-xs font-extrabold uppercase tracking-wider text-muted">Tổng từ đến hạn (toàn tài khoản)</span>
-            <p className="mt-1 text-2xl font-black tabular-nums text-ink">{accountTotalDue} <span className="text-sm font-semibold text-muted">từ</span></p>
-            {remainingAfterRound > 0 && (
-              <p className="mt-1 text-xs font-semibold text-primary-ink">
-                {words.length} từ trong lượt này · còn {remainingAfterRound} từ cho lượt sau
-              </p>
+            {accountTotalDue != null ? (
+              <>
+                <p className="mt-1 text-2xl font-black tabular-nums text-ink">{accountTotalDue} <span className="text-sm font-semibold text-muted">từ</span></p>
+                {remainingAfterRound != null && remainingAfterRound > 0 && (
+                  <p className="mt-1 text-xs font-semibold text-primary-ink">
+                    {words.length} từ trong lượt này · còn {remainingAfterRound} từ cho lượt sau
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="mt-1 text-2xl font-black tabular-nums text-ink">—</p>
+                <p className="mt-1 text-xs font-semibold text-muted">
+                  {words.length > 0
+                    ? `Đã tải ${words.length} từ cho lượt ôn này. Tổng số từ đang được cập nhật.`
+                    : "Tổng số từ đang được cập nhật."}
+                </p>
+              </>
             )}
           </div>
           <div className="rounded-2xl border border-line bg-surface p-4">
@@ -84,7 +108,12 @@ export default function ReviewTodayClient({ uid, words, totalDueWords }: { uid: 
         </section>
       )}
 
-      {!words.length ? (
+      {loadError && !words.length ? (
+        <section className="rounded-2xl border border-danger-line bg-danger-soft p-6 text-center" role="alert">
+          <p className="font-bold text-danger-ink">Chưa tải được danh sách từ đến hạn lúc này.</p>
+          <p className="mt-1 text-sm text-danger-ink/90">Dữ liệu học của bạn vẫn an toàn. Vui lòng tải lại trang để thử lại.</p>
+        </section>
+      ) : !words.length ? (
         <section className="rounded-2xl border border-line bg-surface p-6 text-center">
           <p className="font-bold text-ink">Tuyệt vời! Bạn chưa có từ vựng nào đến hạn lúc này.</p>
           <p className="mt-1 text-sm text-muted">Bạn có thể học thêm từ mới trong các bộ từ vựng hoặc ôn các câu nghe/đọc sai bên dưới.</p>
@@ -98,7 +127,7 @@ export default function ReviewTodayClient({ uid, words, totalDueWords }: { uid: 
             onClick={() => window.location.assign("/vocab/review")}
             className="inline-flex rounded-xl bg-primary px-4 py-2.5 text-sm font-extrabold text-gold-ink no-underline"
           >
-            {remainingAfterRound > 0 ? `Ôn tiếp ${remainingAfterRound} từ còn lại →` : "Xem lượt ôn tiếp theo →"}
+            {remainingAfterRound != null && remainingAfterRound > 0 ? `Ôn tiếp ${remainingAfterRound} từ còn lại →` : "Xem lượt ôn tiếp theo →"}
           </Link>
         </section>
       ) : started ? (

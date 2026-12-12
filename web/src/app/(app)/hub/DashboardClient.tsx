@@ -160,11 +160,19 @@ export default function DashboardClient({ initial, uid }: { initial: DashboardVi
   const periodLabel = periods.find(([key]) => key === period)![1];
   const metricModal = cards.find(card => card.key === modal);
 
-  const heroPrimaryCta = initial.resumeDraft
+  const activeResumeDraft =
+    initial.resumeDraft &&
+    (initial.resumeDraft.expiresAtMillis == null ||
+      initial.serverNowMillis == null ||
+      initial.serverNowMillis < initial.resumeDraft.expiresAtMillis)
+      ? initial.resumeDraft
+      : null;
+
+  const heroPrimaryCta = activeResumeDraft
     ? {
-        href: initial.resumeDraft.href,
-        label: `Tiếp tục: ${initial.resumeDraft.title}`,
-        badge: initial.resumeDraft.answeredCount > 0 ? initial.resumeDraft.answeredCount : null,
+        href: activeResumeDraft.href,
+        label: `Tiếp tục: ${activeResumeDraft.title}`,
+        badge: activeResumeDraft.answeredCount > 0 ? activeResumeDraft.answeredCount : null,
       }
     : (initial.dueVocabWords ?? 0) > 0
       ? {
@@ -217,8 +225,8 @@ export default function DashboardClient({ initial, uid }: { initial: DashboardVi
         targetScore={preferences.targetScore}
         daysToExam={daysToExam}
         today={initial.today}
-        dueVocabWords={initial.dueVocabWords}
-        resumeDraft={initial.resumeDraft}
+        dueVocabWords={initial.dueVocabWords ?? undefined}
+        resumeDraft={activeResumeDraft}
       />
 
       <section className={styles.goalsBlock} aria-label="Mục tiêu hôm nay">

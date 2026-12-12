@@ -15,6 +15,7 @@ import SelectionDictionary from "@/components/SelectionDictionary";
 import WorkspaceAnnotator, { WorkspaceAnnotationAnchor } from "@/components/WorkspaceAnnotator";
 import { usePracticeResume } from "@/lib/use-practice-resume";
 import { useActiveStudyTimer } from "@/lib/use-active-study-timer";
+import { formatPracticePartParam } from "@/lib/practice-part-param";
 import { practiceNavigationTarget, practiceWindowInfo, type PracticeWindowSession } from "@/lib/practice-window";
 import { setActiveLearnerId } from "@/lib/client-learning-progress-cache";
 import { useListeningProgressQueue } from "@/lib/reading-progress-queue";
@@ -145,13 +146,18 @@ export default function ListenPracticeClient({
   const updatePracticeUrl = useCallback((next: { mode?: PracticeMode; assist?: number; q?: number }) => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
-    url.searchParams.set("part", partId);
+    const isReviewRoute = url.pathname.startsWith("/review/practice");
+    url.searchParams.set("part", formatPracticePartParam(partNum, url.pathname));
+    if (isReviewRoute) {
+      url.searchParams.set("skill", "listening");
+      if (reviewRun) url.searchParams.set("run", reviewRun);
+    }
     if (session.testId) {
       url.searchParams.set("testId", session.testId);
-      url.searchParams.delete("level");
-    } else {
+      if (!isReviewRoute) url.searchParams.delete("level");
+    } else if (!isReviewRoute || !url.searchParams.has("testId")) {
       url.searchParams.set("level", String(level));
-      url.searchParams.delete("testId");
+      if (!isReviewRoute) url.searchParams.delete("testId");
     }
     url.searchParams.set("mode", next.mode ?? activeMode);
     url.searchParams.set("assist", String(next.assist ?? activeAssist));
@@ -161,7 +167,7 @@ export default function ListenPracticeClient({
       else url.searchParams.delete("auto");
     }
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
-  }, [activeAssist, activeMode, auto, currentIndex, level, offset, partId, session.testId, session.windowOffset]);
+  }, [activeAssist, activeMode, auto, currentIndex, level, offset, partNum, reviewRun, session.testId, session.windowOffset]);
 
   const switchMode = useCallback((nextMode: PracticeMode) => {
     if (nextMode === activeMode) return;
@@ -206,8 +212,17 @@ export default function ListenPracticeClient({
     audioRef.current?.pause();
     if (target.reload) {
       const url = new URL(window.location.href);
-      url.searchParams.set("part", partId);
-      url.searchParams.set("level", String(level));
+      url.searchParams.set("part", formatPracticePartParam(partNum, url.pathname));
+      if (url.pathname.startsWith("/review/practice")) {
+        url.searchParams.set("skill", "listening");
+        if (reviewRun) url.searchParams.set("run", reviewRun);
+      }
+      if (session.testId) {
+        url.searchParams.set("testId", session.testId);
+        url.searchParams.delete("level");
+      } else {
+        url.searchParams.set("level", String(level));
+      }
       url.searchParams.set("mode", activeMode);
       url.searchParams.set("assist", String(activeAssist));
       url.searchParams.set("q", String(target.absoluteIndex));
@@ -227,7 +242,7 @@ export default function ListenPracticeClient({
     if (options.play) {
       window.setTimeout(() => audioRef.current?.play().catch(() => undefined), 100);
     }
-  }, [activeAssist, activeMode, auto, level, partId, router, session, startTransitionTiming]);
+  }, [activeAssist, activeMode, auto, level, partNum, reviewRun, router, session, startTransitionTiming]);
 
   const handleAnswer = useCallback((question: DauToeicQuestion, selected: string) => {
     if (answeredMap[question.id]) return;

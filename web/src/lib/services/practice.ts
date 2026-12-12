@@ -455,10 +455,11 @@ export async function submit(
     currentPartStats.total += 1;
     if (correct) currentPartStats.correct += 1;
     partStats.set(question.part, currentPartStats);
+    const isUnanswered = !selectedAnswer;
     answerDocs.push({
       questionId: question.id,
       part: question.part,
-      weakTag: classifyPracticeWeakTag(question.part, question.content),
+      weakTag: isUnanswered ? "" : classifyPracticeWeakTag(question.part, question.content),
       questionText: question.content ?? "",
       explanation: question.explanation ?? null,
       selectedOptionId: submitted.selectedOptionId ?? null,
@@ -566,12 +567,17 @@ export async function submit(
       testId,
       submittedAtMillis,
       elapsedMillis,
-      answers: answerDocs.map((answer) => ({
-        questionId: answer.questionId,
-        part: answer.part,
-        weakTag: answer.weakTag,
-        correct: answer.correct,
-      })),
+      answers: answerDocs.map((answer) => {
+        const isUnanswered = answer.selectedOptionId == null && !answer.selectedAnswer;
+        return {
+          questionId: answer.questionId,
+          part: answer.part,
+          weakTag: answer.weakTag,
+          correct: answer.correct,
+          unanswered: isUnanswered,
+          status: isUnanswered ? "UNANSWERED" as const : answer.correct ? "CORRECT" as const : "INCORRECT" as const,
+        };
+      }),
     }).catch(() => undefined),
     recordPracticeLeaderboardAttempt({
       uid: user.uid,

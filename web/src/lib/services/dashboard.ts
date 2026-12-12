@@ -7,8 +7,9 @@ import { BadRequest, Unauthorized } from "@/lib/api/response";
 import { invalidateCurrentUserProfileCache } from "@/lib/auth/session";
 import { readServerCache } from "@/lib/server-cache";
 import { dashboardCacheTag, invalidateLearnerActivityCaches } from "./learner-cache";
-import { countTotalDueVocabWords } from "./vocab";
+import { getDueVocabCountResult } from "./vocab";
 import { formatPracticeLabel } from "@/lib/practice-label";
+import { getPracticeDraftStatus, practiceDraftExpiresAt } from "@/lib/practice-draft-status";
 import { dashboardDateKey, dashboardRange, defaultDashboardPreferences, isDashboardDate, type DashboardMetrics, type DashboardPeriod, type DashboardPreferences, type DashboardStats, type DashboardView, type GoalKey } from "@/lib/dashboard-model";
 
 const score = z.number().int().min(0).max(990).multipleOf(5);
@@ -70,10 +71,9 @@ export function aggregateDashboardMetrics(rows: Record<string, unknown>[]): Dash
   return total;
 }
 
-async function latestResumeDraft(userRef: FirebaseFirestore.DocumentReference): Promise<DashboardView["resumeDraft"]> {
+async function latestResumeDraft(userRef: FirebaseFirestore.DocumentReference, now = Date.now()): Promise<DashboardView["resumeDraft"]> {
   try {
-    const snap = await userRef.collection("practiceDrafts").orderBy("updatedAtMillis", "desc").limit(5).get();
-    const now = Date.now();
+    const snap = await userRef.collection("practiceDrafts").orderBy("updatedAtMillis", "desc").limit(10).get();
     for (const doc of snap?.docs ?? []) {
       const data = doc.data() ?? {};
       const testId = number(data.testId);
@@ -82,7 +82,7 @@ async function latestResumeDraft(userRef: FirebaseFirestore.DocumentReference): 
       const duration = number(data.durationMinutes) ?? 120;
       const startedAtMillis = number(data.startedAtMillis);
       // Do not promote already-expired drafts as an active resume CTA on /hub.
-      if (startedAtMillis != null && now > startedAtMillis + duration * 60_000) continue;
+      if (startedAtMillis != null && getPracticeDraftStatus(startedAtMillis, duration, now) === "EXPIRED") continue;
       const parts = Array.isArray(data.parts)
         ? data.parts.filter((part): part is number => typeof part === "number" && Number.isInteger(part) && part >= 1 && part <= 7)
         : [];
@@ -102,6 +102,7 @@ async function latestResumeDraft(userRef: FirebaseFirestore.DocumentReference): 
         title: `${rawTitle} · ${scope}`,
         href: `/practice/session/${testId}?${params.toString()}`,
         answeredCount,
+        ...(startedAtMillis != null ? { expiresAtMillis: practiceDraftExpiresAt(startedAtMillis, duration) } : {}),
       };
     }
     return null;
@@ -114,20 +115,28 @@ export async function getDashboardView(uid: string, greetingName?: string): Prom
   if (!uid?.trim()) throw Unauthorized("Authentication required");
   const todayDateKey = dashboardDateKey();
   return readServerCache(async () => {
+    const serverNowMillis = Date.now();
     const userRef = adminDb.collection("users").doc(uid);
-    const [profileSnapshot, todaySnapshot, resumeDraft, countedDueWords] = await Promise.all([
+    const [profileSnapshot, todaySnapshot, resumeDraft, dueCountResult] = await Promise.all([
       userRef.get(),
       userRef.collection("dailySummaries").doc(todayDateKey).get(),
-      latestResumeDraft(userRef),
-      countTotalDueVocabWords(uid),
+      latestResumeDraft(userRef, serverNowMillis),
+      getDueVocabCountResult(uid),
     ]);
     const profile = profileSnapshot.data() ?? {};
     const today = metricsFromDailySummary(todaySnapshot.exists ? todaySnapshot.data() : undefined);
     const streak = coherentProfileStudyStreak(profile, todayDateKey) ?? await getStudyStreak(uid);
-    const dueVocabWords = countedDueWords ?? number(profile.vocabDueWords);
+    // Never substitute stale profile.vocabDueWords when live Firestore count aggregation fails.
+    const dueVocabWords =
+      dueCountResult.status === "ok"
+        ? dueCountResult.count
+        : dueCountResult.status === "unsupported"
+          ? number(profile.vocabDueWords)
+          : null;
     return {
       greetingName: greetingName || (typeof profile.displayName === "string" ? profile.displayName : "Bạn"),
       todayDateKey,
+      serverNowMillis,
       preferences: preferencesFromProfile(profile),
       today,
       stats: today,

@@ -3,11 +3,15 @@ import { adminDb } from "@/lib/firestore/db";
 import { BadRequest, NotFound } from "@/lib/api/response";
 import { enforceDailyActionLimit } from "./rate-limit";
 
+export type ContentQualityAnswerStatus = "CORRECT" | "INCORRECT" | "UNANSWERED";
+
 export interface ContentQualityAnswerInput {
   questionId: number;
   part: number;
   weakTag: string;
   correct: boolean;
+  unanswered?: boolean;
+  status?: ContentQualityAnswerStatus;
 }
 
 export interface ContentQualityAttemptInput {
@@ -22,6 +26,7 @@ export interface ContentQualitySummary {
   questions: number;
   correct: number;
   wrong: number;
+  unanswered?: number;
   accuracy: number | null;
   averageSecondsPerQuestion: number | null;
   reports: number;
@@ -36,6 +41,7 @@ export interface ContentQualityQuestion {
   attempts: number;
   correct: number;
   wrong: number;
+  unanswered?: number;
   accuracy: number;
   averageSeconds: number;
   reports: number;
@@ -57,6 +63,17 @@ const BATCH_CHUNK_SIZE = 200;
  * Uses lock-free atomic increments on the global summary and batched reads +
  * WriteBatches for per-question quality stats instead of a 201-doc transaction.
  */
+function isUnansweredAnswer(answer: ContentQualityAnswerInput): boolean {
+  return answer.status === "UNANSWERED" || answer.unanswered === true;
+}
+
+function isCorrectAnswer(answer: ContentQualityAnswerInput): boolean {
+  if (isUnansweredAnswer(answer)) return false;
+  if (answer.status === "CORRECT") return true;
+  if (answer.status === "INCORRECT") return false;
+  return answer.correct;
+}
+
 export async function recordContentQualityAttempt(input: ContentQualityAttemptInput): Promise<void> {
   const answers = uniqueAnswers(input.answers);
   if (answers.length === 0) return;
@@ -65,9 +82,11 @@ export async function recordContentQualityAttempt(input: ContentQualityAttemptIn
   const qualityRefs = answers.map((answer) =>
     adminDb.collection("contentQuestionQuality").doc(questionQualityId(input.testId, answer.questionId)),
   );
-  const secondsPerQuestion = Math.max(0, input.elapsedMillis / answers.length / 1_000);
-  const correctInAttempt = answers.filter((answer) => answer.correct).length;
-  const wrongInAttempt = answers.length - correctInAttempt;
+  const answeredOnly = answers.filter((answer) => !isUnansweredAnswer(answer));
+  const unansweredInAttempt = answers.length - answeredOnly.length;
+  const correctInAttempt = answeredOnly.filter(isCorrectAnswer).length;
+  const wrongInAttempt = answeredOnly.length - correctInAttempt;
+  const secondsPerQuestion = answeredOnly.length > 0 ? Math.max(0, input.elapsedMillis / answeredOnly.length / 1_000) : 0;
 
   // Fetch existing question stats in one batched getAll call (no transaction locks).
   const snapshots = await adminDb.getAll(...qualityRefs);
@@ -79,10 +98,11 @@ export async function recordContentQualityAttempt(input: ContentQualityAttemptIn
         summaryRef,
         {
           attempts: FieldValue.increment(1),
-          questions: FieldValue.increment(answers.length),
+          questions: FieldValue.increment(answeredOnly.length),
           correct: FieldValue.increment(correctInAttempt),
           wrong: FieldValue.increment(wrongInAttempt),
-          totalElapsedMillis: FieldValue.increment(Math.max(0, input.elapsedMillis)),
+          unanswered: FieldValue.increment(unansweredInAttempt),
+          totalElapsedMillis: FieldValue.increment(answeredOnly.length > 0 ? Math.max(0, input.elapsedMillis) : 0),
           updatedAtMillis: input.submittedAtMillis,
         },
         { merge: true },
@@ -93,20 +113,52 @@ export async function recordContentQualityAttempt(input: ContentQualityAttemptIn
     for (let index = start; index < end; index++) {
       const answer = answers[index];
       const existing = recordValue(snapshots[index]?.data());
-      const attempts = (numberValue(existing.attempts) ?? 0) + 1;
-      const correct = (numberValue(existing.correct) ?? 0) + (answer.correct ? 1 : 0);
-      const wrong = (numberValue(existing.wrong) ?? 0) + (answer.correct ? 0 : 1);
+      const prevAttempts = numberValue(existing.attempts) ?? 0;
+      const prevCorrect = numberValue(existing.correct) ?? 0;
+      const prevWrong = numberValue(existing.wrong) ?? 0;
+      const prevUnanswered = numberValue(existing.unanswered) ?? 0;
       const reports = numberValue(existing.reports) ?? 0;
+
+      if (isUnansweredAnswer(answer)) {
+        // Track blanks separately without polluting attempts, wrong counts, accuracy, riskScore, or weakTag.
+        batch.set(
+          qualityRefs[index],
+          {
+            testId: input.testId,
+            questionId: answer.questionId,
+            part: answer.part,
+            ...(stringValue(existing.weakTag) ? { weakTag: stringValue(existing.weakTag) } : {}),
+            attempts: prevAttempts,
+            correct: prevCorrect,
+            wrong: prevWrong,
+            unanswered: prevUnanswered + 1,
+            reports,
+            accuracy: prevAttempts > 0 ? percent(prevCorrect, prevAttempts) : 0,
+            averageSeconds: numberValue(existing.averageSeconds) ?? 0,
+            riskScore: qualityRiskScore(prevWrong, prevAttempts, reports),
+            lastAttemptAtMillis: input.submittedAtMillis,
+            updatedAtMillis: input.submittedAtMillis,
+          },
+          { merge: true },
+        );
+        continue;
+      }
+
+      const attempts = prevAttempts + 1;
+      const answeredCorrect = isCorrectAnswer(answer);
+      const correct = prevCorrect + (answeredCorrect ? 1 : 0);
+      const wrong = prevWrong + (answeredCorrect ? 0 : 1);
       batch.set(
         qualityRefs[index],
         {
           testId: input.testId,
           questionId: answer.questionId,
           part: answer.part,
-          weakTag: answer.weakTag,
+          weakTag: answer.weakTag || stringValue(existing.weakTag) || `part-${answer.part}-general`,
           attempts,
           correct,
           wrong,
+          unanswered: prevUnanswered,
           reports,
           accuracy: percent(correct, attempts),
           averageSeconds: round2(
@@ -213,6 +265,7 @@ export async function getContentQualityDashboard(): Promise<ContentQualityDashbo
       questions: totalQuestions,
       correct: totalCorrect,
       wrong: numberValue(summaryData.wrong) ?? 0,
+      unanswered: numberValue(summaryData.unanswered) ?? 0,
       accuracy: totalQuestions > 0 ? percent(totalCorrect, totalQuestions) : null,
       averageSecondsPerQuestion: totalQuestions > 0 ? round2(elapsedMillis / totalQuestions / 1_000) : null,
       reports: numberValue(summaryData.reports) ?? 0,
@@ -256,6 +309,7 @@ function toQualityQuestion(id: string, value: Record<string, unknown>): ContentQ
     attempts,
     correct,
     wrong: numberValue(value.wrong) ?? Math.max(0, attempts - correct),
+    unanswered: numberValue(value.unanswered) ?? 0,
     accuracy: numberValue(value.accuracy) ?? (attempts > 0 ? percent(correct, attempts) : 0),
     averageSeconds: numberValue(value.averageSeconds) ?? 0,
     reports: numberValue(value.reports) ?? 0,

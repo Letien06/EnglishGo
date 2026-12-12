@@ -5,6 +5,7 @@ import PracticePageHeading from "./PracticePageHeading";
 import styles from "../listen/_components/listening.module.css";
 import { getReadIdentity } from "@/lib/auth/session";
 import { adminDb } from "@/lib/firestore/db";
+import { getPracticeDraftStatus, practiceDraftExpiresAt } from "@/lib/practice-draft-status";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,8 @@ interface Props {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
-async function readServerDrafts(uid: string): Promise<Record<number, PracticeDraftSummary>> {
+async function readServerDrafts(uid: string): Promise<{ drafts: PracticeDraftSummary[]; serverNowMillis: number }> {
+  const serverNowMillis = Date.now();
   try {
     const snap = await adminDb
       .collection("users")
@@ -21,17 +23,23 @@ async function readServerDrafts(uid: string): Promise<Record<number, PracticeDra
       .orderBy("updatedAtMillis", "desc")
       .limit(50)
       .get();
-    const result: Record<number, PracticeDraftSummary> = {};
+    const result: PracticeDraftSummary[] = [];
     for (const doc of snap.docs) {
       const data = doc.data() ?? {};
       const testId = typeof data.testId === "number" && Number.isInteger(data.testId) ? data.testId : null;
-      if (testId == null || result[testId]) continue;
+      if (testId == null) continue;
       const mode = data.mode === "part" ? "part" : "exam";
       const parts = Array.isArray(data.parts)
         ? data.parts.filter((part): part is number => typeof part === "number" && Number.isInteger(part) && part >= 1 && part <= 7)
         : [1, 2, 3, 4, 5, 6, 7];
+      const safeParts = parts.length ? parts : [1, 2, 3, 4, 5, 6, 7];
       const durationMinutes = typeof data.durationMinutes === "number" && Number.isFinite(data.durationMinutes) && data.durationMinutes >= 1 ? data.durationMinutes : 120;
-      const updatedAtMillis = typeof data.updatedAtMillis === "number" && Number.isFinite(data.updatedAtMillis) ? data.updatedAtMillis : 0;
+      const sessionKey =
+        typeof data.sessionKey === "string" && data.sessionKey.trim()
+          ? data.sessionKey.trim()
+          : `practice-${testId}-${mode}-parts-${safeParts.join("-")}-time-${durationMinutes}`;
+      const startedAtMillis = typeof data.startedAtMillis === "number" && Number.isFinite(data.startedAtMillis) ? data.startedAtMillis : serverNowMillis;
+      const updatedAtMillis = typeof data.updatedAtMillis === "number" && Number.isFinite(data.updatedAtMillis) ? data.updatedAtMillis : startedAtMillis;
       let answeredCount = 0;
       if (typeof data.payload === "string") {
         try {
@@ -41,11 +49,23 @@ async function readServerDrafts(uid: string): Promise<Record<number, PracticeDra
           answeredCount = 0;
         }
       }
-      result[testId] = { mode, parts: parts.length ? parts : [1, 2, 3, 4, 5, 6, 7], durationMinutes, answeredCount, updatedAtMillis, source: "server" };
+      result.push({
+        sessionKey,
+        testId,
+        mode,
+        parts: safeParts,
+        durationMinutes,
+        answeredCount,
+        startedAtMillis,
+        expiresAtMillis: practiceDraftExpiresAt(startedAtMillis, durationMinutes),
+        updatedAtMillis,
+        status: getPracticeDraftStatus(startedAtMillis, durationMinutes, serverNowMillis),
+        source: "server",
+      });
     }
-    return result;
+    return { drafts: result, serverNowMillis };
   } catch {
-    return {};
+    return { drafts: [], serverNowMillis };
   }
 }
 
@@ -62,12 +82,14 @@ export default async function PracticePage({ searchParams }: Props) {
     getReadIdentity(),
   ]);
 
-  const [history, serverDraftsByTestId] = user?.uid
+  const [history, draftPayload] = user?.uid
     ? await Promise.all([
         getHistory(user.uid, 50).catch(() => ({ items: [] })),
         readServerDrafts(user.uid),
       ])
-    : [{ items: [] }, {}];
+    : [{ items: [] }, { drafts: [], serverNowMillis: undefined }];
+  const serverDrafts = draftPayload.drafts;
+  const serverNowMillis = draftPayload.serverNowMillis;
 
   const testStatsByTestId: Record<number, PracticeTestUserStat> = {};
   for (const attempt of history.items) {
@@ -104,7 +126,8 @@ export default async function PracticePage({ searchParams }: Props) {
           tests={tests.items}
           userUid={user?.uid ?? null}
           testStatsByTestId={testStatsByTestId}
-          serverDraftsByTestId={serverDraftsByTestId}
+          serverDrafts={serverDrafts}
+          serverNowMillis={serverNowMillis}
         />
 
         {tests.items.length === 0 && (

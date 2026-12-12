@@ -7,6 +7,13 @@ import type { PracticeTestCard } from "@/lib/services/practice";
 import useDialogFocus from "@/components/useDialogFocus";
 import { formatPracticeLabel } from "@/lib/practice-label";
 import { practiceDraftKey } from "@/lib/practice-draft-storage";
+import {
+  formatRemainingShort,
+  getPracticeDraftStatus,
+  practiceDraftExpiresAt,
+  remainingPracticeMillis,
+  type PracticeDraftStatus,
+} from "@/lib/practice-draft-status";
 
 const PARTS = [
   { part: 1, label: "Part 1", group: "LISTENING", questions: 6, minutes: 4 },
@@ -30,11 +37,16 @@ export interface PracticeTestUserStat {
 }
 
 export interface PracticeDraftSummary {
+  sessionKey: string;
+  testId: number;
   mode: "exam" | "part";
   parts: number[];
   durationMinutes: number;
   answeredCount: number;
+  startedAtMillis: number;
+  expiresAtMillis: number;
   updatedAtMillis: number;
+  status: PracticeDraftStatus;
   source: "local" | "server";
 }
 
@@ -42,7 +54,8 @@ interface Props {
   tests: PracticeTestCard[];
   userUid: string | null;
   testStatsByTestId?: Record<number, PracticeTestUserStat>;
-  serverDraftsByTestId?: Record<number, PracticeDraftSummary>;
+  serverDrafts?: PracticeDraftSummary[];
+  serverNowMillis?: number;
 }
 
 type ModalTab = "exam" | "practice";
@@ -59,7 +72,22 @@ function parsePracticeSessionKey(sessionKey: string): { testId: number; mode: "e
   return { testId, mode, parts, durationMinutes };
 }
 
-export default function PracticeTestLauncher({ tests, userUid, testStatsByTestId = {}, serverDraftsByTestId = {} }: Props) {
+function draftQuestionCount(parts: number[]): number {
+  return parts.reduce((sum, part) => sum + (PARTS.find((item) => item.part === part)?.questions ?? 0), 0);
+}
+
+function draftScopeTitle(draft: Pick<PracticeDraftSummary, "mode" | "parts">): string {
+  if (draft.mode === "exam" && draft.parts.length === ALL_PARTS.length) return "Full Test";
+  return `Part ${draft.parts.join(", ")}`;
+}
+
+export default function PracticeTestLauncher({
+  tests,
+  userUid,
+  testStatsByTestId = {},
+  serverDrafts = [],
+  serverNowMillis,
+}: Props) {
   const router = useRouter();
   const [selectedTest, setSelectedTest] = useState<PracticeTestCard | null>(null);
   const [tab, setTab] = useState<ModalTab>("exam");
@@ -68,7 +96,8 @@ export default function PracticeTestLauncher({ tests, userUid, testStatsByTestId
   const [startingLabel, setStartingLabel] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [localDraftsByTestId, setLocalDraftsByTestId] = useState<Record<number, PracticeDraftSummary>>({});
+  const [localDrafts, setLocalDrafts] = useState<PracticeDraftSummary[]>([]);
+  const [referenceNowMillis] = useState(() => serverNowMillis ?? Date.now());
   const lastWarmupKey = useRef("");
   const modalRef = useRef<HTMLElement>(null);
 
@@ -76,7 +105,8 @@ export default function PracticeTestLauncher({ tests, userUid, testStatsByTestId
     if (!userUid || typeof window === "undefined") return;
     try {
       const userPrefix = practiceDraftKey(userUid, "");
-      const found: Record<number, PracticeDraftSummary> = {};
+      const found: PracticeDraftSummary[] = [];
+      const nowMillis = serverNowMillis ?? Date.now();
       for (let i = 0; i < window.localStorage.length; i++) {
         const key = window.localStorage.key(i);
         if (!key || !key.startsWith(userPrefix)) continue;
@@ -84,51 +114,81 @@ export default function PracticeTestLauncher({ tests, userUid, testStatsByTestId
         const parsedKey = parsePracticeSessionKey(sessionKey);
         if (!parsedKey) continue;
         let answeredCount = 0;
+        let startedAtMillis = 0;
         let updatedAtMillis = 0;
         try {
           const raw = window.localStorage.getItem(key);
-          const payload = raw ? (JSON.parse(raw) as { ownerUid?: unknown; answers?: Record<string, { selectedOptionId?: unknown; textResponse?: unknown }>; updatedAtMillis?: unknown }) : null;
-          if (!payload || (payload.ownerUid != null && payload.ownerUid !== userUid)) continue;
+          const payload = raw ? (JSON.parse(raw) as { ownerUid?: unknown; answers?: Record<string, { selectedOptionId?: unknown; textResponse?: unknown }>; startedAtMillis?: unknown; updatedAtMillis?: unknown }) : null;
+          if (!payload || payload.ownerUid !== userUid) continue;
           answeredCount = Object.values(payload.answers ?? {}).filter((entry) => entry?.selectedOptionId != null || Boolean(entry?.textResponse)).length;
-          updatedAtMillis = typeof payload.updatedAtMillis === "number" && Number.isFinite(payload.updatedAtMillis) ? payload.updatedAtMillis : 0;
+          startedAtMillis = typeof payload.startedAtMillis === "number" && Number.isFinite(payload.startedAtMillis) ? payload.startedAtMillis : 0;
+          updatedAtMillis = typeof payload.updatedAtMillis === "number" && Number.isFinite(payload.updatedAtMillis) ? payload.updatedAtMillis : startedAtMillis;
         } catch {
           continue;
         }
-        const existing = found[parsedKey.testId];
-        if (!existing || updatedAtMillis >= existing.updatedAtMillis) {
-          found[parsedKey.testId] = {
-            mode: parsedKey.mode,
-            parts: parsedKey.parts,
-            durationMinutes: parsedKey.durationMinutes,
-            answeredCount,
-            updatedAtMillis,
-            source: "local",
-          };
-        }
+        const effectiveStart = startedAtMillis || updatedAtMillis || nowMillis;
+        const expiresAtMillis = practiceDraftExpiresAt(effectiveStart, parsedKey.durationMinutes);
+        const status = getPracticeDraftStatus(effectiveStart, parsedKey.durationMinutes, nowMillis);
+        found.push({
+          sessionKey,
+          testId: parsedKey.testId,
+          mode: parsedKey.mode,
+          parts: parsedKey.parts,
+          durationMinutes: parsedKey.durationMinutes,
+          answeredCount,
+          startedAtMillis: effectiveStart,
+          expiresAtMillis,
+          updatedAtMillis,
+          status,
+          source: "local",
+        });
       }
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setLocalDraftsByTestId(found);
+      setLocalDrafts(found);
     } catch {
       // Ignore storage access errors in private mode.
     }
-  }, [tests, userUid]);
+  }, [serverNowMillis, tests, userUid]);
 
   const draftsByTestId = useMemo(() => {
-    const merged: Record<number, PracticeDraftSummary> = { ...serverDraftsByTestId };
-    for (const [idStr, local] of Object.entries(localDraftsByTestId)) {
-      const id = Number(idStr);
-      const server = merged[id];
-      if (!server || local.updatedAtMillis >= server.updatedAtMillis) {
-        merged[id] = local;
+    const bySessionKey = new Map<string, PracticeDraftSummary>();
+    for (const server of serverDrafts) {
+      bySessionKey.set(server.sessionKey, server);
+    }
+    for (const local of localDrafts) {
+      const server = bySessionKey.get(local.sessionKey);
+      if (!server) {
+        bySessionKey.set(local.sessionKey, local);
+      } else if (local.startedAtMillis === server.startedAtMillis && local.updatedAtMillis > server.updatedAtMillis) {
+        // Same run on both local and server: keep server's expiry truth, adopt newer local answeredCount.
+        bySessionKey.set(local.sessionKey, {
+          ...server,
+          answeredCount: Math.max(server.answeredCount, local.answeredCount),
+          updatedAtMillis: local.updatedAtMillis,
+        });
+      } else if (local.startedAtMillis > server.startedAtMillis) {
+        bySessionKey.set(local.sessionKey, local);
       }
     }
-    return merged;
-  }, [localDraftsByTestId, serverDraftsByTestId]);
+    const grouped: Record<number, PracticeDraftSummary[]> = {};
+    for (const draft of bySessionKey.values()) {
+      const list = grouped[draft.testId] ?? [];
+      list.push(draft);
+      grouped[draft.testId] = list;
+    }
+    for (const list of Object.values(grouped)) {
+      list.sort((a, b) => {
+        if (a.status !== b.status) return a.status === "ACTIVE" ? -1 : 1;
+        return b.updatedAtMillis - a.updatedAtMillis;
+      });
+    }
+    return grouped;
+  }, [localDrafts, serverDrafts]);
 
   const filteredTests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return tests.filter((test) => {
-      const hasDraft = Boolean(draftsByTestId[test.id]);
+      const hasDraft = (draftsByTestId[test.id]?.length ?? 0) > 0;
       const hasStat = Boolean(testStatsByTestId[test.id]);
       if (statusFilter === "draft" && !hasDraft) return false;
       if (statusFilter === "done" && !hasStat) return false;
@@ -156,6 +216,24 @@ export default function PracticeTestLauncher({ tests, userUid, testStatsByTestId
       setSelectedParts([5]);
       setDurationMinutes(suggestedMinutes([5]));
     }
+  }
+
+  function launchDraft(test: PracticeTestCard, draft: PracticeDraftSummary, resetDraft = false) {
+    if (startingLabel) return;
+    const nextHref = sessionHref(test.id, draft.mode, draft.parts, draft.durationMinutes);
+    setStartingLabel(resetDraft ? "Đang tạo lại bài thi..." : "Đang mở bài thi...");
+    if (resetDraft) {
+      if (userUid) {
+        try {
+          window.localStorage.removeItem(practiceDraftKey(userUid, draft.sessionKey));
+        } catch {
+          // Server reset still proceeds.
+        }
+      }
+      router.push(`${nextHref}&reset=1`);
+      return;
+    }
+    router.push(nextHref);
   }
 
   function closeModal() {
@@ -206,13 +284,11 @@ export default function PracticeTestLauncher({ tests, userUid, testStatsByTestId
   const selectedPartsKey = selectedParts.join(",");
   const hasLocalDraft = useMemo(() => {
     if (!selectedTest || !currentSessionKey) return false;
-    const server = serverDraftsByTestId[selectedTest.id];
-    if (server && makeSessionKey(selectedTest.id, server.mode, server.parts, server.durationMinutes) === currentSessionKey) {
-      return true;
-    }
-    if (!userUid || typeof window === "undefined") return false;
-    try { return window.localStorage.getItem(practiceDraftKey(userUid, currentSessionKey)) != null; } catch { return false; }
-  }, [currentSessionKey, selectedTest, serverDraftsByTestId, userUid]);
+    const match = (draftsByTestId[selectedTest.id] ?? []).find(
+      (draft) => draft.sessionKey === currentSessionKey && draft.status === "ACTIVE",
+    );
+    return Boolean(match);
+  }, [currentSessionKey, draftsByTestId, selectedTest]);
   const warning = validDuration && totalQuestions > 0 && durationMinutes < Math.max(1, Math.round(totalQuestions / 3))
     ? `Thời gian khá ngắn cho ${totalQuestions} câu.`
     : "";
@@ -309,22 +385,24 @@ export default function PracticeTestLauncher({ tests, userUid, testStatsByTestId
       <div className="practice-test-grid grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {filteredTests.map((test) => {
           const stat = testStatsByTestId[test.id];
-          const draft = draftsByTestId[test.id];
-          const hasDraft = Boolean(draft);
-          const draftLabel = draft
-            ? `${draft.mode === "exam" ? "Full Test" : `Part ${draft.parts.join(", ")}`} · ${draft.durationMinutes} phút${draft.answeredCount > 0 ? ` (${draft.answeredCount} câu)` : ""}`
-            : "";
+          const testDrafts = draftsByTestId[test.id] ?? [];
+          const activeDrafts = testDrafts.filter((draft) => draft.status === "ACTIVE");
+          const hasDraft = testDrafts.length > 0;
           return (
-            <article key={test.id} className="premium-card premium-card--interactive practice-test-card p-5">
+            <article key={test.id} className="premium-card premium-card--interactive practice-test-card flex flex-col p-5">
               <header className="space-y-1">
                 <div className="flex items-start justify-between gap-2">
                   <h2 className="font-bold text-ink">{formatPracticeLabel(test.title)}</h2>
-                  {hasDraft ? (
-                    <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-800">
-                      Đang làm dở
+                  {activeDrafts.length > 0 ? (
+                    <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                      Đang làm dở ({activeDrafts.length})
+                    </span>
+                  ) : hasDraft ? (
+                    <span className="shrink-0 rounded-full bg-surface-soft px-2.5 py-0.5 text-[11px] font-extrabold text-muted">
+                      Nháp đã hết hạn
                     </span>
                   ) : stat ? (
-                    <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-800">
+                    <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
                       Đã làm {stat.attemptCount} lần
                     </span>
                   ) : null}
@@ -333,14 +411,51 @@ export default function PracticeTestLauncher({ tests, userUid, testStatsByTestId
                   {formatPracticeLabel(test.type)} · {test.difficulty == null ? "Mọi mức độ" : `Độ khó ${test.difficulty}`}
                 </p>
               </header>
-              <div className="mt-4 flex gap-3 text-sm text-muted">
+              <div className="mt-3 flex gap-3 text-sm text-muted">
                 <span>{test.totalQuestions} câu</span>
                 <span>{test.duration} phút</span>
               </div>
-              {hasDraft ? (
-                <p className="mt-3 text-sm font-semibold text-amber-700 dark:text-amber-300">
-                  Nháp: {draftLabel}
-                </p>
+
+              {testDrafts.length > 0 ? (
+                <ul className="mt-3 space-y-2" aria-label={`Các phiên nháp của ${formatPracticeLabel(test.title)}`}>
+                  {testDrafts.map((draft) => {
+                    const totalForDraft = draftQuestionCount(draft.parts);
+                    const remainingMs = remainingPracticeMillis(draft.startedAtMillis, draft.durationMinutes, referenceNowMillis);
+                    const isExpired = draft.status === "EXPIRED";
+                    return (
+                      <li
+                        key={draft.sessionKey}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface-soft/70 px-3 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-extrabold text-ink">{draftScopeTitle(draft)}</p>
+                          <p className="text-muted">
+                            {isExpired
+                              ? `Đã hết thời gian · ${draft.answeredCount}/${totalForDraft} câu`
+                              : `Đã làm ${draft.answeredCount}/${totalForDraft} câu · Còn ${formatRemainingShort(remainingMs)}`}
+                          </p>
+                        </div>
+                        {isExpired ? (
+                          <button
+                            type="button"
+                            onClick={() => launchDraft(test, draft, true)}
+                            className="shrink-0 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-extrabold text-ink hover:border-primary"
+                          >
+                            Làm lại
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => launchDraft(test, draft, false)}
+                            className="shrink-0 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-extrabold text-gold-ink"
+                          >
+                            Làm tiếp
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
               ) : stat ? (
                 <p className="mt-3 text-sm font-semibold text-teal-ink">
                   Cao nhất:{" "}
@@ -351,13 +466,14 @@ export default function PracticeTestLauncher({ tests, userUid, testStatsByTestId
               ) : (
                 <p className="mt-3 text-sm text-muted">Chưa luyện tập</p>
               )}
-              <div className="mt-5 flex gap-2">
+
+              <div className="mt-auto flex gap-2 pt-4">
                 <button
                   type="button"
-                  onClick={() => openModal(test, draft && draft.mode === "part" ? "practice" : "exam", draft)}
+                  onClick={() => openModal(test, "exam")}
                   className="premium-primary flex-1 px-4 py-2 text-sm"
                 >
-                  {hasDraft ? "Làm tiếp" : "Thi thử"}
+                  Thi thử
                 </button>
                 <button
                   type="button"

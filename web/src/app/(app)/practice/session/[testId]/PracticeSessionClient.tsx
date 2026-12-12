@@ -6,8 +6,9 @@ import WorkspaceAnnotator, { WorkspaceAnnotationAnchor } from "@/components/Work
 import useDialogFocus from "@/components/useDialogFocus";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "@/components/IntentLink";
 import type { PracticeQuestion, PracticeSessionView } from "@/lib/services/practice";
-import { readPracticeDraft } from "@/lib/practice-draft-storage";
+import { practiceDraftKey, readPracticeDraft } from "@/lib/practice-draft-storage";
 import { usePracticeDraftQueue } from "@/lib/practice-draft-queue";
 
 type PracticeAnswers = Record<string, { selectedOptionId: number | null; textResponse: string | null }>;
@@ -63,6 +64,7 @@ function formatDuration(totalSeconds: number): string {
 export default function PracticeSessionClient({ session, userUid }: { session: PracticeSessionView; userUid: string }) {
   const router = useRouter();
   const initialDraft = useMemo(() => parseDraftPayload(session.draftPayload), [session.draftPayload]);
+  const initiallyExpired = session.expiresAtMillis > 0 && session.serverNowMillis >= session.expiresAtMillis;
   const draftQueue = usePracticeDraftQueue({ uid: userUid, sessionKey: session.config.sessionKey, testId: session.test.id, mode: session.config.mode, parts: session.config.parts, durationMinutes: session.config.durationMinutes, startedAtMillis: session.startedAtMillis });
   const [answers, setAnswers] = useState<PracticeAnswers>(initialDraft.answers);
   const [markedQuestionIds, setMarkedQuestionIds] = useState<Set<number>>(() => new Set(initialDraft.markedQuestionIds));
@@ -277,6 +279,10 @@ export default function PracticeSessionClient({ session, userUid }: { session: P
   });
 
   useEffect(() => {
+    // An already-expired draft must never auto-submit or auto-reset when opened.
+    // The learner explicitly chooses whether to restart, submit, or return.
+    if (initiallyExpired) return;
+
     // Anchor remaining time to the server-issued duration and measure elapsed
     // time monotonically so client wall-clock skew cannot auto-submit early.
     const initialMs = Math.max(
@@ -308,16 +314,17 @@ export default function PracticeSessionClient({ session, userUid }: { session: P
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [session]);
+  }, [initiallyExpired, session]);
 
   useEffect(() => {
+    if (initiallyExpired) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       if (submittingRef.current) return;
       event.preventDefault();
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, []);
+  }, [initiallyExpired]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -362,6 +369,74 @@ export default function PracticeSessionClient({ session, userUid }: { session: P
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
+
+  if (initiallyExpired) {
+    const restartParams = new URLSearchParams({
+      mode: session.config.mode,
+      parts: session.config.parts.join(","),
+      time: String(session.config.durationMinutes),
+      reset: "1",
+    });
+    const scopeLabel =
+      session.config.mode === "exam"
+        ? "Full Test"
+        : `Part ${session.config.parts.join(", ")}`;
+    return (
+      <main className="mx-auto flex min-h-[calc(100dvh-4rem)] max-w-2xl items-center justify-center p-6">
+        <section
+          className="w-full space-y-5 rounded-2xl border border-line bg-surface p-6 text-center shadow-lg sm:p-8"
+          aria-labelledby="expired-session-title"
+        >
+          <span className="inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+            Phiên làm bài đã hết hạn
+          </span>
+          <h1 id="expired-session-title" className="text-2xl font-extrabold text-ink">
+            Bài thi này đã hết thời gian làm bài.
+          </h1>
+          <p className="text-sm leading-relaxed text-muted">
+            {session.test.title} · {scopeLabel} ({session.config.durationMinutes} phút) đã lưu{" "}
+            <strong className="text-ink">{answeredCount}/{totalQuestions} câu</strong>. Hệ thống không tự nộp hoặc xóa bản nháp cũ khi bạn mở lại.
+          </p>
+          {status ? (
+            <p role="status" className="rounded-xl border border-danger-line bg-danger-soft px-4 py-2 text-sm font-semibold text-danger-ink">
+              {status}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => {
+                try {
+                  window.localStorage.removeItem(practiceDraftKey(userUid, session.config.sessionKey));
+                } catch {
+                  // Server reset still proceeds.
+                }
+                router.replace(`/practice/session/${session.test.id}?${restartParams.toString()}`);
+              }}
+              className="rounded-xl bg-primary px-5 py-2.5 text-sm font-extrabold text-gold-ink transition active:scale-95 disabled:opacity-50"
+            >
+              Làm lại từ đầu
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void submit("manual")}
+              className="rounded-xl border border-line bg-surface-soft px-5 py-2.5 text-sm font-extrabold text-ink transition hover:border-primary disabled:opacity-50"
+            >
+              {submitting ? "Đang nộp bài…" : "Nộp bản nháp cũ để xem đáp án"}
+            </button>
+            <Link
+              href="/practice"
+              className="rounded-xl border border-line bg-surface px-5 py-2.5 text-sm font-extrabold text-muted no-underline transition hover:text-ink"
+            >
+              Quay lại danh sách đề
+            </Link>
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main className="exam-workspace design-system min-h-[calc(100dvh-4rem)] bg-white">
